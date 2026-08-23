@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BloodDispatch.Domain\BloodDispatch.Domain.csproj" />
+    <ProjectReference Include="..\BloodDispatch.Infrastructure\BloodDispatch.Infrastructure.csproj" />
     <ProjectReference Include="..\BloodDispatch.Optimization\BloodDispatch.Optimization.csproj" />
   </ItemGroup>
 

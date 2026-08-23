@@ -1,0 +1,150 @@
+﻿using NetTopologySuite.Geometries;
+using BloodDispatch.Domain.Enums;
+
+namespace BloodDispatch.Domain.Entities;
+
+public class Donor
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+
+    public BloodGroup BloodGroup { get; set; }
+    public RhFactor RhFactor { get; set; }
+    public DateOnly DateOfBirth { get; set; }
+    public Gender Gender { get; set; }
+    public decimal WeightKg { get; set; }
+
+    public Point Location { get; set; } = null!;
+    public string AddressText { get; set; } = string.Empty;
+
+    public bool IsAvailable { get; set; } = true;
+    public bool HealthEligible { get; set; } = true;
+    public DateOnly? LastDonationDate { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public ICollection<Donation> Donations { get; set; } = new List<Donation>();
+    public ICollection<Call> Calls { get; set; } = new List<Call>();
+}
+
+public class Hospital
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string AddressText { get; set; } = string.Empty;
+    public Point Location { get; set; } = null!;
+    public string? Phone { get; set; }
+
+    public ICollection<BloodRequest> BloodRequests { get; set; } = new List<BloodRequest>();
+    public ICollection<BloodInventory> Inventories { get; set; } = new List<BloodInventory>();
+}
+
+public class Donation
+{
+    public Guid Id { get; set; }
+    public Guid DonorId { get; set; }
+    public Guid HospitalId { get; set; }
+    public Guid? BloodRequestId { get; set; }
+
+    public DateTimeOffset DonatedAt { get; set; }
+    public int VolumeMl { get; set; }
+
+    public Donor Donor { get; set; } = null!;
+    public Hospital Hospital { get; set; } = null!;
+    public BloodRequest? BloodRequest { get; set; }
+}
+
+public class BloodRequest
+{
+    public Guid Id { get; set; }
+    public Guid HospitalId { get; set; }
+
+    public BloodGroup BloodGroup { get; set; }
+    public RhFactor RhFactor { get; set; }
+    public int UnitsNeeded { get; set; }
+    public int UnitsFulfilled { get; set; }
+
+    public DateTimeOffset Deadline { get; set; }
+    public RequestPriority Priority { get; set; }
+    public RequestStatus Status { get; set; } = RequestStatus.Open;
+    public int EscalationLevel { get; set; }
+
+    public Guid CreatedByUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+
+    public Hospital Hospital { get; set; } = null!;
+    public ICollection<CallRound> CallRounds { get; set; } = new List<CallRound>();
+}
+
+public class CallRound
+{
+    public Guid Id { get; set; }
+    public Guid BloodRequestId { get; set; }
+
+    public int RoundNumber { get; set; }
+    public int EscalationLevel { get; set; }
+    public int CandidateCount { get; set; }
+    public int SolverDurationMs { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public BloodRequest BloodRequest { get; set; } = null!;
+    public ICollection<Call> Calls { get; set; } = new List<Call>();
+    public DecisionLog? DecisionLog { get; set; }
+}
+
+public class Call
+{
+    public Guid Id { get; set; }
+    public Guid CallRoundId { get; set; }
+    public Guid DonorId { get; set; }
+
+    public DateTimeOffset SentAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public NotificationChannel Channel { get; set; }
+
+    public decimal Score { get; set; }
+    public decimal PredictedProbability { get; set; }
+    public int TravelTimeMinutes { get; set; }
+    public double DistanceMeters { get; set; }
+    public int WeeksSinceLastDonation { get; set; }
+    public int RecentCallCount { get; set; }
+
+    public CallResponseStatus ResponseStatus { get; set; } = CallResponseStatus.Pending;
+    public DateTimeOffset? RespondedAt { get; set; }
+
+    public CallRound CallRound { get; set; } = null!;
+    public Donor Donor { get; set; } = null!;
+}
+
+public class Device
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string FcmToken { get; set; } = string.Empty;
+    public string Platform { get; set; } = "android";
+    public DateTimeOffset LastSeenAt { get; set; }
+}
+
+public class BloodInventory
+{
+    public Guid Id { get; set; }
+    public Guid HospitalId { get; set; }
+    public BloodGroup BloodGroup { get; set; }
+    public RhFactor RhFactor { get; set; }
+    public int UnitsAvailable { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public Hospital Hospital { get; set; } = null!;
+}
+
+public class DecisionLog
+{
+    public Guid Id { get; set; }
+    public Guid CallRoundId { get; set; }
+    public string PayloadJson { get; set; } = "{}";
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public CallRound CallRound { get; set; } = null!;
+}

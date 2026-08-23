@@ -1,0 +1,100 @@
+﻿using BloodDispatch.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
+using System.Drawing;
+
+namespace BloodDispatch.Infrastructure.Data;
+
+public class ApplicationUser : IdentityUser<Guid>
+{
+    public string FullName { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
+{
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+    public DbSet<Donor> Donors => Set<Donor>();
+    public DbSet<Hospital> Hospitals => Set<Hospital>();
+    public DbSet<Donation> Donations => Set<Donation>();
+    public DbSet<BloodRequest> BloodRequests => Set<BloodRequest>();
+    public DbSet<CallRound> CallRounds => Set<CallRound>();
+    public DbSet<Call> Calls => Set<Call>();
+    public DbSet<Device> Devices => Set<Device>();
+    public DbSet<BloodInventory> BloodInventories => Set<BloodInventory>();
+    public DbSet<DecisionLog> DecisionLogs => Set<DecisionLog>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        base.OnModelCreating(b);
+
+        b.Entity<Donor>(e =>
+        {
+            e.HasIndex(d => d.UserId).IsUnique();
+            e.HasIndex(d => new { d.BloodGroup, d.RhFactor, d.IsAvailable });
+            e.Property(d => d.WeightKg).HasPrecision(5, 2);
+            e.Property(d => d.AddressText).HasMaxLength(300);
+            e.Property(d => d.Location).HasColumnType("geography");
+        });
+
+        b.Entity<Hospital>(e =>
+        {
+            e.Property(h => h.Name).HasMaxLength(200);
+            e.Property(h => h.AddressText).HasMaxLength(300);
+            e.Property(h => h.Phone).HasMaxLength(20);
+            e.Property(h => h.Location).HasColumnType("geography");
+        });
+
+        b.Entity<Donation>(e =>
+        {
+            e.HasIndex(d => new { d.DonorId, d.DonatedAt });
+            e.HasOne(d => d.Donor).WithMany(x => x.Donations)
+             .HasForeignKey(d => d.DonorId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<BloodRequest>(e =>
+        {
+            e.HasIndex(r => new { r.Status, r.Deadline });
+            e.HasOne(r => r.Hospital).WithMany(h => h.BloodRequests)
+             .HasForeignKey(r => r.HospitalId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CallRound>(e =>
+        {
+            e.HasIndex(c => new { c.BloodRequestId, c.RoundNumber }).IsUnique();
+        });
+
+        b.Entity<Call>(e =>
+        {
+            // Chi muc quan trong nhat: tinh so loi goi gan day cua mot nguoi
+            e.HasIndex(c => new { c.DonorId, c.SentAt });
+            e.HasIndex(c => new { c.ResponseStatus, c.ExpiresAt });
+            e.Property(c => c.Score).HasPrecision(10, 4);
+            e.Property(c => c.PredictedProbability).HasPrecision(5, 4);
+            e.HasOne(c => c.Donor).WithMany(d => d.Calls)
+             .HasForeignKey(c => c.DonorId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Device>(e =>
+        {
+            e.HasIndex(d => d.UserId);
+            e.Property(d => d.FcmToken).HasMaxLength(500);
+            e.Property(d => d.Platform).HasMaxLength(20);
+        });
+
+        b.Entity<BloodInventory>(e =>
+        {
+            e.HasIndex(i => new { i.HospitalId, i.BloodGroup, i.RhFactor }).IsUnique();
+        });
+
+        b.Entity<DecisionLog>(e =>
+        {
+            e.HasIndex(d => d.CallRoundId).IsUnique();
+            e.HasOne(d => d.CallRound).WithOne(c => c.DecisionLog)
+             .HasForeignKey<DecisionLog>(d => d.CallRoundId);
+        });
+    }
+}

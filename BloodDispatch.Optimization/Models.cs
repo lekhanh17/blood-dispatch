@@ -1,0 +1,171 @@
+﻿using BloodDispatch.Domain.Enums;
+
+namespace BloodDispatch.Optimization;
+
+// =====================================================================
+// Cac kieu du lieu dau vao / dau ra cua bo giai.
+// Du an Optimization chi phu thuoc Domain, khong biet gi ve EF Core
+// hay co so du lieu - nho vay bo mo phong va API dung chung duoc.
+// =====================================================================
+
+/// <summary>Mot ung vien duoc dua vao bo giai.</summary>
+public sealed class DonorCandidate
+{
+    public required Guid DonorId { get; init; }
+    public required string DisplayName { get; init; }
+
+    public required BloodGroup BloodGroup { get; init; }
+    public required RhFactor RhFactor { get; init; }
+
+    public required double DistanceMeters { get; init; }
+
+    /// <summary>Thoi gian di chuyen toi benh vien. Giai doan sau lay tu OSRM.</summary>
+    public required int TravelTimeMinutes { get; init; }
+
+    /// <summary>So tuan ke tu lan hien gan nhat. int.MaxValue neu chua tung hien.</summary>
+    public required int WeeksSinceLastDonation { get; init; }
+
+    /// <summary>So loi goi da nhan trong 30 ngay qua.</summary>
+    public required int RecentCallCount { get; init; }
+
+    public required bool IsAvailable { get; init; }
+    public required bool HealthEligible { get; init; }
+    public required int Age { get; init; }
+    public required decimal WeightKg { get; init; }
+}
+
+/// <summary>Mot yeu cau mau can dieu phoi.</summary>
+public sealed class BloodRequestInput
+{
+    public required Guid RequestId { get; init; }
+    public required string HospitalName { get; init; }
+    public required BloodGroup BloodGroup { get; init; }
+    public required RhFactor RhFactor { get; init; }
+    public required int UnitsNeeded { get; init; }
+    public required DateTimeOffset Deadline { get; init; }
+    public required RequestPriority Priority { get; init; }
+}
+
+/// <summary>Tham so cua bai toan toi uu.</summary>
+public sealed class SolverOptions
+{
+    // --- Rang buoc cung ---
+    /// <summary>Khoang gian cach toi thieu giua hai lan hien, tinh bang ngay.
+    /// Tra Thong tu 26/2013/TT-BYT de xac nhan gia tri chinh xac.</summary>
+    public int MinGapDays { get; init; } = 84;
+    public int MinAge { get; init; } = 18;
+    public int MaxAge { get; init; } = 60;
+    public decimal MinWeightKg { get; init; } = 45m;
+
+    /// <summary>Thoi gian chuan bi va thuc hien hien mau.</summary>
+    public int PrepMinutes { get; init; } = 45;
+
+    /// <summary>Tran so loi goi trong mot dot (rang buoc C5).</summary>
+    public int MaxCallsPerRound { get; init; } = 30;
+
+    /// <summary>So loi goi toi da cho mot nguoi trong 30 ngay.</summary>
+    public int MaxCallsPer30Days { get; init; } = 3;
+
+    /// <summary>Bac 1 cua thang leo thang: chi goi dung nhom mau cua benh nhan.</summary>
+    public bool SameBloodGroupOnly { get; init; } = false;
+
+    // --- Ham muc tieu ---
+    /// <summary>He so an toan cua rang buoc ky vong (C6).
+    /// Phan hoi la ngau nhien nen ky vong bang dung n chi cho xac suat du ~50%.</summary>
+    public double Alpha { get; init; } = 1.5;
+
+    public double L1Fatigue { get; init; } = 1.5;
+    public double L2Rarity { get; init; } = 2.0;
+    public double L3Distance { get; init; } = 1.0;
+    public double L4Unavailable { get; init; } = 2.5;
+
+    public double TravelReferenceMinutes { get; init; } = 30;
+
+    public double TimeLimitSeconds { get; init; } = 5.0;
+
+    /// <summary>Ca cang khan thi he so an toan cang cao va tran goi cang rong.</summary>
+    public static SolverOptions ForPriority(RequestPriority p, bool sameGroupOnly = false) => p switch
+    {
+        RequestPriority.Critical => new SolverOptions
+        { Alpha = 2.2, MaxCallsPerRound = 50, SameBloodGroupOnly = sameGroupOnly },
+        RequestPriority.Urgent => new SolverOptions
+        { Alpha = 1.8, MaxCallsPerRound = 40, SameBloodGroupOnly = sameGroupOnly },
+        _ => new SolverOptions
+        { Alpha = 1.5, MaxCallsPerRound = 30, SameBloodGroupOnly = sameGroupOnly }
+    };
+}
+
+/// <summary>Ly do mot ung vien bi loai boi rang buoc cung.</summary>
+public enum ExclusionReason
+{
+    None = 0,
+    BloodIncompatible = 1,
+    DonationGapNotMet = 2,
+    CannotArriveInTime = 3,
+    HealthNotEligible = 4,
+    AgeOutOfRange = 5,
+    UnderWeight = 6,
+    CallLimitReached = 7
+}
+
+/// <summary>Mot ung vien da duoc cham diem, kem phan ra tung thanh phan chi phi.</summary>
+public sealed class ScoredCandidate
+{
+    public required DonorCandidate Donor { get; init; }
+    public required double Probability { get; init; }
+    public required double Cost { get; init; }
+
+    public required double FatigueTerm { get; init; }
+    public required double RarityTerm { get; init; }
+    public required double DistanceTerm { get; init; }
+    public required double AvailabilityTerm { get; init; }
+
+    /// <summary>Ly do lua chon, hien thi tren man hinh De xuat goi.</summary>
+    public string Explain()
+    {
+        var parts = new List<string>
+        {
+            $"cach {Donor.DistanceMeters / 1000:F1} km",
+            $"{Donor.TravelTimeMinutes} phut di chuyen"
+        };
+
+        if (Donor.WeeksSinceLastDonation == int.MaxValue)
+            parts.Add("chua tung hien");
+        else
+            parts.Add($"{Donor.WeeksSinceLastDonation} tuan tu lan hien truoc");
+
+        parts.Add($"xac suat phan hoi {Probability:P0}");
+
+        if (Donor.RecentCallCount > 0)
+            parts.Add($"da goi {Donor.RecentCallCount} lan trong 30 ngay");
+        if (RarityTerm > 0)
+            parts.Add("dung nhom mau quy hon");
+        if (!Donor.IsAvailable)
+            parts.Add("da tat trang thai san sang");
+
+        return string.Join(", ", parts);
+    }
+}
+
+/// <summary>Ket qua mot lan giai.</summary>
+public sealed class DispatchResult
+{
+    public required bool IsFeasible { get; init; }
+    public required string SolverStatus { get; init; }
+    public required int SolverDurationMs { get; init; }
+
+    public required int CandidatePoolSize { get; init; }
+    public required int EligibleCount { get; init; }
+
+    public required IReadOnlyList<ScoredCandidate> Selected { get; init; }
+    public required IReadOnlyList<ScoredCandidate> NotSelected { get; init; }
+
+    /// <summary>So ung vien bi loai theo tung ly do - dung cho man hinh bao khong kha thi.</summary>
+    public required IReadOnlyDictionary<ExclusionReason, int> ExclusionBreakdown { get; init; }
+
+    public required double ExpectedUnits { get; init; }
+    public required double RequiredExpectedUnits { get; init; }
+
+    /// <summary>Tong chi phi cua tap duoc chon.</summary>
+    public double TotalCost => Selected.Sum(s => s.Cost);
+}

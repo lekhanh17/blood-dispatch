@@ -1,294 +1,243 @@
 ﻿// =====================================================================
 // BloodDispatch.Simulation / Program.cs
-// Chay thu thuat toan dieu phoi tren du lieu that trong co so du lieu.
+// BO MO PHONG - so sanh ba chien luoc dieu phoi qua 12 thang ao.
 //
-// Chuong trinh nay thay cho bo seed (da chay xong o tuan 1).
-// Giu lai file seed cu bang cach doi ten thanh SeedProgram.cs neu can.
+// Quy trinh:
+//   1. Nap quan the nguoi hien va benh vien tu co so du lieu (mot lan)
+//   2. Sinh dong yeu cau mau cho moi lan lap
+//   3. Chay ba chien luoc tren CUNG mot dong yeu cau
+//   4. Lap lai nhieu lan voi hat ngau nhien khac nhau
+//   5. Xuat CSV va in bang tong hop
+//
+// Toan bo mo phong chay trong bo nho, khong ghi gi xuong co so du lieu.
 // =====================================================================
 
-using BloodDispatch.Domain.Entities;
-using BloodDispatch.Domain.Enums;
+using System.Globalization;
+using System.Text;
 using BloodDispatch.Infrastructure.Data;
-using BloodDispatch.Optimization;
+using BloodDispatch.Simulation.Engine;
 using Microsoft.EntityFrameworkCore;
 
-// Bat buoc phai dat o dau chuong trinh: cua so console mac dinh dung
-// bang ma cu nen khong hien duoc tieng Viet co dau.
-Console.OutputEncoding = System.Text.Encoding.UTF8;
+Console.OutputEncoding = Encoding.UTF8;
 
 const string ConnectionString =
     "Server=YUNGLUXX;Database=BloodDispatch;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true";
 
-// Toc do di chuyen trung binh trong do thi, dung de uoc luong thoi gian.
-// Giai doan sau thay bang ma tran thoi gian that tu OSRM / OpenRouteService.
-const double UrbanSpeedKmh = 22.0;
+// So lan lap de tinh khoang tin cay.
+// 10 lan da du de khoang tin cay 95% tach bach giua ba chien luoc.
+// Tang len 30 khi chay ban cuoi de dua vao bao cao (chay lau hon ba lan).
+const int Repetitions = 10;
+const int BaseSeed = 20261020;
+
+var cfg = new SimConfig { Seed = BaseSeed };
+var outputDir = Path.Combine(AppContext.BaseDirectory, "ket-qua-mo-phong");
+Directory.CreateDirectory(outputDir);
+
+// ---------------------------------------------------------------------
+// 1. Nap quan the tu co so du lieu
+// ---------------------------------------------------------------------
+Console.WriteLine("Đang nạp quần thể từ cơ sở dữ liệu...");
 
 var options = new DbContextOptionsBuilder<AppDbContext>()
     .UseSqlServer(ConnectionString, x => x.UseNetTopologySuite())
     .Options;
 
-using var db = new AppDbContext(options);
+List<SimHospital> hospitals;
+List<SimDonor> donors;
 
-var now = DateTimeOffset.Now;
-var hospitals = await db.Hospitals.OrderBy(h => h.Name).ToListAsync();
-
-if (hospitals.Count == 0)
+using (var db = new AppDbContext(options))
 {
-    Console.WriteLine("Chưa có dữ liệu. Hãy chạy bộ seed trước.");
-    return;
+    var hRows = await db.Hospitals.OrderBy(h => h.Name).ToListAsync();
+    hospitals = hRows.Select((h, i) => new SimHospital
+    {
+        Index = i,
+        Id = h.Id,
+        Name = h.Name
+    }).ToList();
+
+    var dRows = await db.Donors.ToListAsync();
+
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    donors = new List<SimDonor>(dRows.Count);
+
+    foreach (var d in dRows)
+    {
+        // Khoang cach toi tung benh vien, tinh san mot lan
+        var dist = new double[hRows.Count];
+        for (int i = 0; i < hRows.Count; i++)
+            dist[i] = d.Location.Distance(hRows[i].Location);
+
+        int age = today.Year - d.DateOfBirth.Year;
+        if (d.DateOfBirth.AddYears(age) > today) age--;
+
+        // He so ca nhan sinh tu Id nen co dinh va tai lap duoc,
+        // giong nhau o ca ba chien luoc.
+        var traitRng = new Random(d.Id.GetHashCode());
+        double trait = 0.55 + traitRng.NextDouble() * 0.95;   // 0,55 den 1,50
+
+        var donor = new SimDonor
+        {
+            Id = d.Id,
+            Group = d.BloodGroup,
+            Rh = d.RhFactor,
+            Age = age,
+            WeightKg = d.WeightKg,
+            HealthEligible = d.HealthEligible,
+            DistanceMeters = dist,
+            Trait = trait,
+            InitialLastDonation = d.LastDonationDate
+        };
+        donor.LastDonation = d.LastDonationDate;
+        donors.Add(donor);
+    }
 }
 
-Console.WriteLine("=====================================================");
-Console.WriteLine("  KỊCH BẢN 1 — Ca thuận lợi");
-Console.WriteLine("=====================================================");
+Console.WriteLine($"  Bệnh viện : {hospitals.Count}");
+Console.WriteLine($"  Người hiến: {donors.Count}");
+Console.WriteLine();
 
-await RunScenario(
-    hospital: hospitals.First(h => h.Name.Contains("Cho Ray")),
-    group: BloodGroup.A,
-    rh: RhFactor.Positive,
-    units: 8,
-    hoursToDeadline: 4,
-    priority: RequestPriority.Urgent);
+// ---------------------------------------------------------------------
+// 2. Chay mo phong
+// ---------------------------------------------------------------------
+var strategies = new IDispatchStrategy[]
+{
+    new MassTextStrategy(),
+    new NearestStrategy(),
+    new OptimizedStrategy()
+};
+
+var allMetrics = new List<StrategyMetrics>();
+var detailRows = new List<string>
+{
+    "LanLap,ChienLuoc,MaYeuCau,NhomHiem,SoDonViCan,SoDonViThu,SoLoiGoi,SoDot,PhutGiaiQuyet,DapUng"
+};
+
+var startDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(7));
+
+var totalWatch = System.Diagnostics.Stopwatch.StartNew();
+
+for (int rep = 0; rep < Repetitions; rep++)
+{
+    int seed = BaseSeed + rep;
+    var repCfg = new SimConfig { Seed = seed };
+
+    var requests = RequestGenerator.Generate(repCfg, hospitals.Count, startDate);
+    var engine = new SimulationEngine(repCfg, donors, requests);
+
+    Console.WriteLine($"Lần lặp {rep + 1}/{Repetitions}  ({requests.Count} yêu cầu)");
+
+    foreach (var strategy in strategies)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var (metrics, outcomes) = engine.Run(strategy, seed);
+        watch.Stop();
+
+        Console.WriteLine(
+            $"    {strategy.Name,-22} {watch.Elapsed.TotalSeconds,6:F1} giây" +
+            $"   đáp ứng {metrics.FulfillmentRate,5:F1}%" +
+            $"   {metrics.CallsPerUnit,6:F2} lời gọi/đơn vị" +
+            $"   bỏ cuộc {metrics.ChurnRate,5:F2}%");
+
+        allMetrics.Add(metrics);
+
+        foreach (var o in outcomes)
+        {
+            detailRows.Add(string.Join(",",
+                rep + 1,
+                strategy.Name,
+                o.RequestId,
+                o.IsRare ? 1 : 0,
+                o.UnitsNeeded,
+                o.UnitsCollected,
+                o.CallsSent,
+                o.Rounds,
+                o.MinutesToResolve.ToString("F1", CultureInfo.InvariantCulture),
+                o.Fulfilled ? 1 : 0));
+        }
+    }
+
+}
+
+totalWatch.Stop();
+Console.WriteLine();
+Console.WriteLine($"Tổng thời gian mô phỏng: {totalWatch.Elapsed.TotalMinutes:F1} phút");
+Console.WriteLine();
+
+// ---------------------------------------------------------------------
+// 3. Xuat CSV
+// ---------------------------------------------------------------------
+var summaryRows = new List<string>
+{
+    "ChienLuoc,HatNgauNhien,TiLeDapUng,TiLeDapUngNhomHiem,SoLoiGoiMoiDonVi," +
+    "ThoiGianTrungVi,TiLeBoCuoc,SoDonViOChoBenhNhanKhongPhaiO,TongLoiGoi,TongDonViThu"
+};
+
+foreach (var m in allMetrics)
+{
+    summaryRows.Add(string.Join(",",
+        m.Strategy,
+        m.Seed,
+        m.FulfillmentRate.ToString("F2", CultureInfo.InvariantCulture),
+        m.RareFulfillmentRate.ToString("F2", CultureInfo.InvariantCulture),
+        m.CallsPerUnit.ToString("F3", CultureInfo.InvariantCulture),
+        m.MedianResolveMinutes.ToString("F1", CultureInfo.InvariantCulture),
+        m.ChurnRate.ToString("F2", CultureInfo.InvariantCulture),
+        m.OUnitsForNonOPatient,
+        m.TotalCalls,
+        m.TotalUnitsCollected));
+}
+
+var summaryPath = Path.Combine(outputDir, "tong-hop.csv");
+var detailPath = Path.Combine(outputDir, "chi-tiet-yeu-cau.csv");
+
+await File.WriteAllLinesAsync(summaryPath, summaryRows, Encoding.UTF8);
+await File.WriteAllLinesAsync(detailPath, detailRows, Encoding.UTF8);
+
+// ---------------------------------------------------------------------
+// 4. In bang tong hop
+// ---------------------------------------------------------------------
+Console.WriteLine("=========================================================================");
+Console.WriteLine($"  KẾT QUẢ MÔ PHỎNG — {cfg.Months} tháng ảo, {Repetitions} lần lặp");
+Console.WriteLine("=========================================================================");
+Console.WriteLine();
+
+Console.WriteLine($"{"Chỉ số",-38}{"B1 Hàng loạt",14}{"B2 Gần nhất",14}{"A Tối ưu",14}");
+Console.WriteLine(new string('-', 80));
+
+PrintRow("Tỉ lệ đáp ứng đúng hạn (%)", m => m.FulfillmentRate, "F1");
+PrintRow("Tỉ lệ đáp ứng nhóm hiếm (%)", m => m.RareFulfillmentRate, "F1");
+PrintRow("Thời gian đáp ứng trung vị (phút)", m => m.MedianResolveMinutes, "F0");
+PrintRow("Số lời gọi trên mỗi đơn vị máu", m => m.CallsPerUnit, "F2");
+PrintRow("Tỉ lệ người hiến bỏ cuộc (%)", m => m.ChurnRate, "F2");
+PrintRow("Đơn vị O dùng cho bệnh nhân khác", m => m.OUnitsForNonOPatient, "F0");
 
 Console.WriteLine();
-Console.WriteLine("=====================================================");
-Console.WriteLine("  KỊCH BẢN 2 — Nhóm máu hiếm, khả năng không đáp ứng");
-Console.WriteLine("=====================================================");
-
-await RunScenario(
-    hospital: hospitals.First(h => h.Name.Contains("175")),
-    group: BloodGroup.O,
-    rh: RhFactor.Negative,
-    units: 2,
-    hoursToDeadline: 3,
-    priority: RequestPriority.Critical);
-
+Console.WriteLine($"Đã xuất: {summaryPath}");
+Console.WriteLine($"Đã xuất: {detailPath}");
 Console.WriteLine();
 Console.WriteLine("Hoàn tất.");
 
 
-// =====================================================================
-// MOT KICH BAN: chay thang leo thang cho toi khi du mau hoac bao khong kha thi
-// =====================================================================
-async Task RunScenario(
-    Hospital hospital, BloodGroup group, RhFactor rh,
-    int units, int hoursToDeadline, RequestPriority priority)
+// ---------------------------------------------------------------------
+void PrintRow(string label, Func<StrategyMetrics, double> pick, string fmt)
 {
-    var request = new BloodRequestInput
+    var byStrategy = allMetrics.GroupBy(m => m.Strategy).ToDictionary(g => g.Key, g => g.ToList());
+
+    string Cell(string name)
     {
-        RequestId = Guid.NewGuid(),
-        HospitalName = hospital.Name,
-        BloodGroup = group,
-        RhFactor = rh,
-        UnitsNeeded = units,
-        Deadline = now.AddHours(hoursToDeadline),
-        Priority = priority
-    };
-
-    Console.WriteLine($"Bệnh viện : {hospital.Name}");
-    Console.WriteLine($"Cần       : {units} đơn vị {BloodCompatibility.Display(group, rh)}");
-    Console.WriteLine($"Hạn chót  : {request.Deadline:HH:mm dd/MM} (còn {hoursToDeadline} giờ)");
-    Console.WriteLine($"Ưu tiên   : {priority}");
-    Console.WriteLine();
-
-    // Bac 0 - kiem tra ton kho truoc khi huy dong bat ky ai
-    int stock = await db.BloodInventories
-        .Where(i => i.HospitalId == hospital.Id && i.BloodGroup == group && i.RhFactor == rh)
-        .Select(i => i.UnitsAvailable)
-        .FirstOrDefaultAsync();
-
-    Console.WriteLine($"[Bậc 0] Tồn kho tại chỗ: {stock} đơn vị");
-    if (stock >= units)
-    {
-        Console.WriteLine("        → Đủ máu trong kho, không cần huy động người hiến.");
-        return;
+        if (!byStrategy.TryGetValue(name, out var list)) return "-";
+        double mean = list.Average(pick);
+        double sd = StdDev(list.Select(pick).ToList());
+        double ci = 1.96 * sd / Math.Sqrt(list.Count);
+        return $"{mean.ToString(fmt, CultureInfo.InvariantCulture)} ±{ci.ToString("F1", CultureInfo.InvariantCulture)}";
     }
 
-    int remaining = units - stock;
-    Console.WriteLine($"        → Thiếu {remaining} đơn vị, bắt đầu huy động.");
-    Console.WriteLine();
-
-    // Cac bac leo thang: moi bac noi mot rang buoc mem
-    var ladder = new (int Level, string Label, double RadiusMeters, bool SameGroupOnly)[]
-    {
-        (1, "Cùng nhóm máu, bán kính 15 km",   15000, true),
-        (2, "Mở rộng nhóm tương thích, 15 km", 15000, false),
-        (3, "Mở rộng bán kính lên 30 km",      30000, false),
-        (4, "Mở rộng bán kính lên 50 km",      50000, false),
-    };
-
-    foreach (var step in ladder)
-    {
-        var pool = await LoadCandidates(hospital, step.RadiusMeters);
-
-        var opt = SolverOptions.ForPriority(priority, step.SameGroupOnly);
-        var solver = new DispatchSolver();
-
-        var reqAtStep = new BloodRequestInput
-        {
-            RequestId = request.RequestId,
-            HospitalName = request.HospitalName,
-            BloodGroup = request.BloodGroup,
-            RhFactor = request.RhFactor,
-            UnitsNeeded = remaining,
-            Deadline = request.Deadline,
-            Priority = request.Priority
-        };
-
-        var result = solver.Solve(reqAtStep, pool, opt, now);
-
-        Console.WriteLine($"[Bậc {step.Level}] {step.Label}");
-        Console.WriteLine($"        Ứng viên trong bán kính : {result.CandidatePoolSize}");
-        Console.WriteLine($"        Đủ điều kiện            : {result.EligibleCount}");
-        Console.WriteLine($"        Trạng thái bộ giải      : {result.SolverStatus} ({result.SolverDurationMs} ms)");
-
-        if (result.IsFeasible)
-        {
-            PrintSelection(result);
-            return;
-        }
-
-        Console.WriteLine($"        → Không đáp ứng ở bậc này, leo thang.");
-        Console.WriteLine();
-
-        // Bac cuoi cung: in bang phan ra ly do
-        if (step.Level == ladder[^1].Level)
-            PrintInfeasible(result, reqAtStep);
-    }
+    Console.WriteLine($"{label,-38}{Cell("B1-NhanTinHangLoat"),14}{Cell("B2-GoiNguoiGanNhat"),14}{Cell("A-ThuatToanToiUu"),14}");
 }
 
-
-// =====================================================================
-// Tai ung vien trong ban kinh bang truy van khong gian
-// =====================================================================
-async Task<List<DonorCandidate>> LoadCandidates(Hospital hospital, double radiusMeters)
+static double StdDev(List<double> xs)
 {
-    var rows = await db.Donors
-        .Where(d => d.Location.Distance(hospital.Location) <= radiusMeters)
-        .Select(d => new
-        {
-            d.Id,
-            d.BloodGroup,
-            d.RhFactor,
-            d.DateOfBirth,
-            d.WeightKg,
-            d.IsAvailable,
-            d.HealthEligible,
-            d.LastDonationDate,
-            d.AddressText,
-            Meters = d.Location.Distance(hospital.Location)
-        })
-        .ToListAsync();
-
-    var donorIds = rows.Select(r => r.Id).ToList();
-    var since = now.AddDays(-30);
-
-    // So loi goi moi nguoi nhan trong 30 ngay qua
-    var recentCalls = await db.Calls
-        .Where(c => donorIds.Contains(c.DonorId) && c.SentAt >= since)
-        .GroupBy(c => c.DonorId)
-        .Select(g => new { DonorId = g.Key, Count = g.Count() })
-        .ToDictionaryAsync(g => g.DonorId, g => g.Count);
-
-    var today = DateOnly.FromDateTime(now.Date);
-
-    return rows.Select(r =>
-    {
-        double meters = r.Meters;
-        double km = meters / 1000.0;
-        int travelMinutes = (int)Math.Ceiling(km / UrbanSpeedKmh * 60);
-
-        int weeks = r.LastDonationDate is { } last
-            ? (today.DayNumber - last.DayNumber) / 7
-            : int.MaxValue;
-
-        int age = today.Year - r.DateOfBirth.Year;
-        if (r.DateOfBirth.AddYears(age) > today) age--;
-
-        return new DonorCandidate
-        {
-            DonorId = r.Id,
-            DisplayName = $"{r.Id.ToString()[..8]} ({r.AddressText})",
-            BloodGroup = r.BloodGroup,
-            RhFactor = r.RhFactor,
-            DistanceMeters = meters,
-            TravelTimeMinutes = travelMinutes,
-            WeeksSinceLastDonation = weeks,
-            RecentCallCount = recentCalls.GetValueOrDefault(r.Id),
-            IsAvailable = r.IsAvailable,
-            HealthEligible = r.HealthEligible,
-            Age = age,
-            WeightKg = r.WeightKg
-        };
-    }).ToList();
-}
-
-
-// =====================================================================
-// In ket qua
-// =====================================================================
-void PrintSelection(DispatchResult result)
-{
-    Console.WriteLine($"        Kỳ vọng gom được        : {result.ExpectedUnits:F2} / yêu cầu {result.RequiredExpectedUnits:F2}");
-    Console.WriteLine();
-    Console.WriteLine($"        → CHỌN {result.Selected.Count} NGƯỜI ĐỂ GỌI (tổng chi phí {result.TotalCost:F2})");
-    Console.WriteLine();
-
-    int i = 1;
-    foreach (var s in result.Selected)
-    {
-        Console.WriteLine($"  {i,2}. {BloodCompatibility.Display(s.Donor.BloodGroup, s.Donor.RhFactor),-3} "
-                        + $"điểm {s.Cost,5:F2}  |  {s.Explain()}");
-        i++;
-    }
-
-    Console.WriteLine();
-    Console.WriteLine("        Phân rã chi phí người đầu tiên:");
-    var f = result.Selected.FirstOrDefault();
-    if (f is not null)
-    {
-        Console.WriteLine($"          cơ bản           : 1.00");
-        Console.WriteLine($"          mệt mỏi tích lũy : {f.FatigueTerm:F2}");
-        Console.WriteLine($"          nhóm máu quý     : {f.RarityTerm:F2}");
-        Console.WriteLine($"          khoảng cách      : {f.DistanceTerm:F2}");
-        Console.WriteLine($"          tắt sẵn sàng     : {f.AvailabilityTerm:F2}");
-        Console.WriteLine($"          TỔNG             : {f.Cost:F2}");
-    }
-}
-
-void PrintInfeasible(DispatchResult result, BloodRequestInput r)
-{
-    Console.WriteLine("-----------------------------------------------------");
-    Console.WriteLine($"  KHÔNG THỂ ĐÁP ỨNG — {r.UnitsNeeded} đơn vị "
-                    + $"{BloodCompatibility.Display(r.BloodGroup, r.RhFactor)}, hạn {r.Deadline:HH:mm}");
-    Console.WriteLine("-----------------------------------------------------");
-    Console.WriteLine($"  Ứng viên xét đến           : {result.CandidatePoolSize}");
-
-    foreach (var kv in result.ExclusionBreakdown.OrderByDescending(k => k.Value))
-        Console.WriteLine($"    — {DispatchSolver.DescribeReason(kv.Key),-32}: {kv.Value}");
-
-    Console.WriteLine($"  → Ứng viên khả dụng        : {result.EligibleCount}");
-    Console.WriteLine($"  Kỳ vọng tối đa gom được    : {result.ExpectedUnits:F2}");
-    Console.WriteLine($"  Mức yêu cầu                : {result.RequiredExpectedUnits:F2}");
-    Console.WriteLine();
-    Console.WriteLine("  KHUYẾN NGHỊ: yêu cầu điều chuyển từ cơ sở lân cận.");
-    Console.WriteLine();
-
-    // Ton kho cac co so khac - thong tin dieu phoi vien can de quyet dinh
-    var others = db.BloodInventories
-        .Include(i => i.Hospital)
-        .Where(i => i.BloodGroup == r.BloodGroup && i.RhFactor == r.RhFactor && i.UnitsAvailable > 0)
-        .OrderByDescending(i => i.UnitsAvailable)
-        .ToList();
-
-    if (others.Count > 0)
-    {
-        Console.WriteLine("  Tồn kho các cơ sở khác:");
-        foreach (var o in others)
-            Console.WriteLine($"    — {o.Hospital.Name,-45}: {o.UnitsAvailable} đơn vị");
-    }
-    else
-    {
-        Console.WriteLine("  Không có cơ sở nào còn tồn kho nhóm máu này.");
-    }
+    if (xs.Count < 2) return 0;
+    double mean = xs.Average();
+    return Math.Sqrt(xs.Sum(x => (x - mean) * (x - mean)) / (xs.Count - 1));
 }

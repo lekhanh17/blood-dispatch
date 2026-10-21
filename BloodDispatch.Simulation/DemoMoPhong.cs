@@ -1,15 +1,13 @@
 ﻿// =====================================================================
 // BloodDispatch.Simulation / Program.cs
-// BO MO PHONG - so sanh ba chien luoc dieu phoi qua 12 thang ao.
+// BỘ MÔ PHỎNG - so sánh ba cách điều phối qua 12 tháng ảo.
 //
-// Quy trinh:
-//   1. Nap quan the nguoi hien va benh vien tu co so du lieu (mot lan)
-//   2. Sinh dong yeu cau mau cho moi lan lap
-//   3. Chay ba chien luoc tren CUNG mot dong yeu cau
-//   4. Lap lai nhieu lan voi hat ngau nhien khac nhau
-//   5. Xuat CSV va in bang tong hop
-//
-// Toan bo mo phong chay trong bo nho, khong ghi gi xuong co so du lieu.
+// Quy trình:
+//   1. Nạp quần thể người hiến và bệnh viện từ cơ sở dữ liệu (một lần)
+//   2. Sinh dòng yêu cầu máu cho mỗi lần lặp
+//   3. Chạy ba chiến lược trên CÙNG một dòng yêu cầu
+//   4. Lặp lại nhiều lần với hạt ngẫu nhiên khác nhau
+//   5. Xuất CSV và in bảng tổng hợp
 // =====================================================================
 
 using System.Globalization;
@@ -23,9 +21,9 @@ Console.OutputEncoding = Encoding.UTF8;
 const string ConnectionString =
     "Server=YUNGLUXX;Database=BloodDispatch;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true";
 
-// So lan lap de tinh khoang tin cay.
-// 10 lan da du de khoang tin cay 95% tach bach giua ba chien luoc.
-// Tang len 30 khi chay ban cuoi de dua vao bao cao (chay lau hon ba lan).
+// Số lần lặp để tính khoảng tin cậy.
+// 10 lần đã đủ để khoảng tin cậy 95% tách bạch giữa ba chiến lược.
+// Tăng lên 30 khi chạy bản cuối để đưa vào báo cáo (chạy lâu hơn ba lần).
 const int Repetitions = 10;
 const int BaseSeed = 20261020;
 
@@ -34,9 +32,9 @@ var outputDir = Path.Combine(AppContext.BaseDirectory, "ket-qua-mo-phong");
 Directory.CreateDirectory(outputDir);
 
 // ---------------------------------------------------------------------
-// 1. Nap quan the tu co so du lieu
+// 1. Nạp số liệu từ cơ sở dữ liệu
 // ---------------------------------------------------------------------
-Console.WriteLine("Đang nạp quần thể từ cơ sở dữ liệu...");
+Console.WriteLine("Đang nạp số liệu từ cơ sở dữ liệu...");
 
 var options = new DbContextOptionsBuilder<AppDbContext>()
     .UseSqlServer(ConnectionString, x => x.UseNetTopologySuite())
@@ -62,7 +60,7 @@ using (var db = new AppDbContext(options))
 
     foreach (var d in dRows)
     {
-        // Khoang cach toi tung benh vien, tinh san mot lan
+        // Khoảng cách tới từng bệnh viện, tính sẵn một lần
         var dist = new double[hRows.Count];
         for (int i = 0; i < hRows.Count; i++)
             dist[i] = d.Location.Distance(hRows[i].Location);
@@ -70,10 +68,10 @@ using (var db = new AppDbContext(options))
         int age = today.Year - d.DateOfBirth.Year;
         if (d.DateOfBirth.AddYears(age) > today) age--;
 
-        // He so ca nhan sinh tu Id nen co dinh va tai lap duoc,
-        // giong nhau o ca ba chien luoc.
+        // Hệ số cá nhân sinh từ Id nên cố định và tái lập được,
+        // giống nhau ở cả ba chiến lược.
         var traitRng = new Random(d.Id.GetHashCode());
-        double trait = 0.55 + traitRng.NextDouble() * 0.95;   // 0,55 den 1,50
+        double trait = 0.55 + traitRng.NextDouble() * 0.95;   // 0,55 đến 1,50
 
         var donor = new SimDonor
         {
@@ -97,7 +95,7 @@ Console.WriteLine($"  Người hiến: {donors.Count}");
 Console.WriteLine();
 
 // ---------------------------------------------------------------------
-// 2. Chay mo phong
+// 2. Chạy mô phỏng
 // ---------------------------------------------------------------------
 var strategies = new IDispatchStrategy[]
 {
@@ -164,7 +162,7 @@ Console.WriteLine($"Tổng thời gian mô phỏng: {totalWatch.Elapsed.TotalMin
 Console.WriteLine();
 
 // ---------------------------------------------------------------------
-// 3. Xuat CSV
+// 3. Xuất CSV
 // ---------------------------------------------------------------------
 var summaryRows = new List<string>
 {
@@ -194,7 +192,7 @@ await File.WriteAllLinesAsync(summaryPath, summaryRows, Encoding.UTF8);
 await File.WriteAllLinesAsync(detailPath, detailRows, Encoding.UTF8);
 
 // ---------------------------------------------------------------------
-// 4. In bang tong hop
+// 4. In bảng tổng hợp
 // ---------------------------------------------------------------------
 Console.WriteLine("=========================================================================");
 Console.WriteLine($"  KẾT QUẢ MÔ PHỎNG — {cfg.Months} tháng ảo, {Repetitions} lần lặp");

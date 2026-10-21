@@ -68,7 +68,7 @@ Console.WriteLine("Hoàn tất.");
 
 
 // =====================================================================
-// MOT KICH BAN: chay thang leo thang cho toi khi du mau hoac bao khong kha thi
+// MỘT KỊCH BẢN: chạy thẳng leo thang cho tới khi đủ máu hoặc báo không khả thi
 // =====================================================================
 async Task RunScenario(
     Hospital hospital, BloodGroup group, RhFactor rh,
@@ -91,7 +91,7 @@ async Task RunScenario(
     Console.WriteLine($"Ưu tiên   : {priority}");
     Console.WriteLine();
 
-    // Bac 0 - kiem tra ton kho truoc khi huy dong bat ky ai
+    // Bậc 0 - kiểm tra tồn kho trước khi huy động bất kỳ ai
     int stock = await db.BloodInventories
         .Where(i => i.HospitalId == hospital.Id && i.BloodGroup == group && i.RhFactor == rh)
         .Select(i => i.UnitsAvailable)
@@ -108,7 +108,7 @@ async Task RunScenario(
     Console.WriteLine($"        → Thiếu {remaining} đơn vị, bắt đầu huy động.");
     Console.WriteLine();
 
-    // Cac bac leo thang: moi bac noi mot rang buoc mem
+    // Các bậc leo thang: mỗi bậc nới một ràng buộc mềm
     var ladder = new (int Level, string Label, double RadiusMeters, bool SameGroupOnly)[]
     {
         (1, "Cùng nhóm máu, bán kính 15 km",   15000, true),
@@ -183,7 +183,7 @@ async Task<List<DonorCandidate>> LoadCandidates(Hospital hospital, double radius
     var donorIds = rows.Select(r => r.Id).ToList();
     var since = now.AddDays(-30);
 
-    // So loi goi moi nguoi nhan trong 30 ngay qua
+    // Số lỗi gọi mỗi người nhận trong 30 ngày qua
     var recentCalls = await db.Calls
         .Where(c => donorIds.Contains(c.DonorId) && c.SentAt >= since)
         .GroupBy(c => c.DonorId)
@@ -225,7 +225,7 @@ async Task<List<DonorCandidate>> LoadCandidates(Hospital hospital, double radius
 
 
 // =====================================================================
-// In ket qua
+// In kết quả
 // =====================================================================
 void PrintSelection(DispatchResult result)
 {
@@ -274,7 +274,7 @@ void PrintInfeasible(DispatchResult result, BloodRequestInput r)
     Console.WriteLine("  KHUYẾN NGHỊ: yêu cầu điều chuyển từ cơ sở lân cận.");
     Console.WriteLine();
 
-    // Ton kho cac co so khac - thong tin dieu phoi vien can de quyet dinh
+    // Tồn kho các cơ sở khác - thông tin điều phối viên cần để quyết định
     var others = db.BloodInventories
         .Include(i => i.Hospital)
         .Where(i => i.BloodGroup == r.BloodGroup && i.RhFactor == r.RhFactor && i.UnitsAvailable > 0)

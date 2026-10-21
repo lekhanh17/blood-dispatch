@@ -5,21 +5,21 @@ using Google.OrTools.Sat;
 namespace BloodDispatch.Optimization;
 
 // =====================================================================
-// BO GIAI BAI TOAN DIEU PHOI
+// BỘ GIẢI BÀI TOÁN ĐIỀU PHỐI
 //
-// Phat bieu:
-//   Bien quyet dinh : x_i thuoc {0,1} - co goi ung vien i hay khong
-//   Ham muc tieu    : minimize  SUM( c_i * x_i )
-//   Rang buoc C5    : SUM( x_i ) <= K
-//   Rang buoc C6    : SUM( p_i * x_i ) >= alpha * n
+// Phát biểu:
+//   Biến quyết định : x_i thuộc {0,1} - có gọi ứng viên i hay không
+//   Hàm mục tiêu    : minimize  SUM( c_i * x_i )
+//   Ràng buộc C5    : SUM( x_i ) <= K
+//   Ràng buộc C6    : SUM( p_i * x_i ) >= alpha * n
 //
-// Cac rang buoc cung C1-C4 (tuong thich nhom mau, gian cach hien mau,
-// kha nang den kip, tieu chuan suc khoe) duoc loc TRUOC khi dung mo hinh.
-// Lam vay vua nhanh hon, vua cho phep ghi lai LY DO tung nguoi bi loai -
-// du lieu can cho man hinh canh bao khong kha thi.
+// Các ràng buộc cũng C1-C4 (tương thích nhóm máu, giãn cách hiến máu,
+// khả năng đến kịp, tiêu chuẩn sức khỏe) được lọc trước khi dùng mô hình.
+// Làm vậy vừa nhanh hơn, vừa cho phép ghi lại LÝ DO từng người bị loại -
+// dữ liệu cần cho màn hình cảnh báo không khả thi.
 //
-// Luu y ky thuat: CP-SAT lam viec tren so nguyen, nen xac suat va chi phi
-// duoc nhan 1000 roi lam tron truoc khi dua vao mo hinh.
+// Lưu ý kỹ thuật: CP-SAT làm việc trên số nguyên, nên xác suất và chi phí
+// được nhân 1000 rồi làm tròn trước khi đưa vào mô hình.
 // =====================================================================
 
 public sealed class DispatchSolver
@@ -35,7 +35,7 @@ public sealed class DispatchSolver
         var stopwatch = Stopwatch.StartNew();
 
         // -------------------------------------------------------------
-        // Buoc 1: loc rang buoc cung, ghi lai ly do loai tung nguoi
+        // Bước 1: lọc ràng buộc cứng, ghi lại lý do loại từng người
         // -------------------------------------------------------------
         var breakdown = new Dictionary<ExclusionReason, int>();
         var eligible = new List<ScoredCandidate>();
@@ -56,9 +56,9 @@ public sealed class DispatchSolver
         double maxAchievable = eligible.Sum(e => e.Probability);
 
         // -------------------------------------------------------------
-        // Buoc 2: kiem tra kha thi truoc khi goi bo giai
-        // Neu goi het moi nguoi du dieu kien ma van khong du ky vong
-        // thi bai toan vo nghiem - khong can chay CP-SAT.
+        // Bước 2: kiểm tra khả thi trước khi gọi bộ giải
+        // Nếu gọi hết mọi người đủ điều kiện mà vẫn không đủ kỳ vọng
+        // thì bài toán vô nghiệm (không cần chạy CP-SAT).
         // -------------------------------------------------------------
         if (eligible.Count == 0 || maxAchievable < required)
         {
@@ -79,7 +79,7 @@ public sealed class DispatchSolver
         }
 
         // -------------------------------------------------------------
-        // Buoc 3: dung mo hinh CP-SAT
+        // Bước 3: dùng mô hình CP-SAT
         // -------------------------------------------------------------
         var model = new CpModel();
         int n = eligible.Count;
@@ -90,26 +90,26 @@ public sealed class DispatchSolver
 
         for (int i = 0; i < n; i++)
         {
-            x[i] = model.NewBoolVar($"call_{i}");
+            x[i] = model.NewBoolVar($"call_{i}"); //biến nhị phân: có gọi người i hay ko
             pScaled[i] = (long)Math.Round(eligible[i].Probability * Scale);
             cScaled[i] = (long)Math.Round(eligible[i].Cost * Scale);
         }
 
-        // C6 - du ky vong gom duoc mau
+        // C6 - dự kiến gom được máu
         model.Add(LinearExpr.WeightedSum(x, pScaled) >= (long)Math.Ceiling(required * Scale));
 
-        // C5 - tran so loi goi mot dot
+        // C5 - trần số lượt gọi một đợt
         model.Add(LinearExpr.Sum(x) <= opt.MaxCallsPerRound);
 
-        // Ham muc tieu - toi thieu hoa tong chi phi goi
+        // Hàm mục tiêu - tối thiểu hóa tổng chi phí gọi
         model.Minimize(LinearExpr.WeightedSum(x, cScaled));
 
         // -------------------------------------------------------------
-        // Buoc 4: giai
-        // Gioi han thoi gian: trong cap cuu, mot nghiem tot ngay bay gio
-        // co gia tri hon nghiem toi uu sau ba phut.
-        // CultureInfo.InvariantCulture la bat buoc - tren may dat ngon ngu
-        // tieng Viet, so thap phan se in ra dau phay va lam hong tham so.
+        // Bước 4: giải
+        // Giới hạn thời gian: trong cấp cứu, một nghiệm tốt ngay bây giờ
+        // có giá trị hơn nghiệm tối ưu sau 3 phút.
+        // CultureInfo.InvariantCulture là bắt buộc - trên máy đặt ngôn ngữ
+        // tiếng Việt, số thập phân sẽ in ra dấu phẩy và làm hỏng tham số.
         // -------------------------------------------------------------
         var solver = new CpSolver
         {
@@ -154,15 +154,15 @@ public sealed class DispatchSolver
     }
 
     // -----------------------------------------------------------------
-    // Rang buoc cung C1 - C4.
-    // KHONG BAO GIO duoc noi long cac rang buoc nay o bat ky bac leo thang
-    // nao. Dac biet la C2 (gian cach hien mau): do la rang buoc y te bao ve
-    // suc khoe cua chinh nguoi hien.
+    // Ràng buộc cứng C1 - C4.
+    // KHÔNG BAO GIỜ được nới lỏng các ràng buộc này ở bất kỳ bậc leo thang
+    // nào. Đặc biệt là C2 (giãn cách hiến máu): đó là ràng buộc y tế bảo vệ
+    // sức khỏe của chính người hiến.
     // -----------------------------------------------------------------
     private static ExclusionReason CheckHardConstraints(
         DonorCandidate d, BloodRequestInput r, SolverOptions o, DateTimeOffset now)
     {
-        // C1 - tuong thich nhom mau
+        // C1 - tương thích nhóm máu
         if (o.SameBloodGroupOnly)
         {
             if (d.BloodGroup != r.BloodGroup || d.RhFactor != r.RhFactor)
@@ -173,23 +173,23 @@ public sealed class DispatchSolver
             return ExclusionReason.BloodIncompatible;
         }
 
-        // C4 - tieu chuan suc khoe, do tuoi, can nang
+        // C4 - tiêu chuẩn sức khỏe, độ tuổi, cân nặng
         if (!d.HealthEligible) return ExclusionReason.HealthNotEligible;
         if (d.Age < o.MinAge || d.Age > o.MaxAge) return ExclusionReason.AgeOutOfRange;
         if (d.WeightKg < o.MinWeightKg) return ExclusionReason.UnderWeight;
 
-        // C2 - gian cach hien mau
+        // C2 - giãn cách hiến máu
         if (d.WeeksSinceLastDonation != int.MaxValue)
         {
             int daysSince = d.WeeksSinceLastDonation * 7;
             if (daysSince < o.MinGapDays) return ExclusionReason.DonationGapNotMet;
         }
 
-        // C3 - kha nang den kip han chot
+        // C3 - khả năng đến kịp hạn chốt
         var arrival = now.AddMinutes(d.TravelTimeMinutes + o.PrepMinutes);
         if (arrival > r.Deadline) return ExclusionReason.CannotArriveInTime;
 
-        // Gioi han tan suat ca nhan
+        // C5 - trần số lượt gọi một đợt
         if (d.RecentCallCount >= o.MaxCallsPer30Days) return ExclusionReason.CallLimitReached;
 
         return ExclusionReason.None;
@@ -197,13 +197,13 @@ public sealed class DispatchSolver
 
     public static string DescribeReason(ExclusionReason r) => r switch
     {
-        ExclusionReason.BloodIncompatible => "Nhom mau khong tuong thich",
-        ExclusionReason.DonationGapNotMet => "Chua du gian cach hien mau",
-        ExclusionReason.CannotArriveInTime => "Khong the den kip han chot",
-        ExclusionReason.HealthNotEligible => "Khong dat tieu chuan suc khoe",
-        ExclusionReason.AgeOutOfRange => "Ngoai do tuoi cho phep",
-        ExclusionReason.UnderWeight => "Khong du can nang",
-        ExclusionReason.CallLimitReached => "Da dat gioi han so loi goi",
-        _ => "Khong ro"
+        ExclusionReason.BloodIncompatible => "Nhóm máu không tương thích",
+        ExclusionReason.DonationGapNotMet => "Chưa đủ giãn cách hiến máu",
+        ExclusionReason.CannotArriveInTime => "Không thể đến kịp hạn chốt",
+        ExclusionReason.HealthNotEligible => "Không đạt tiêu chuẩn sức khỏe",
+        ExclusionReason.AgeOutOfRange => "Ngoài độ tuổi cho phép",
+        ExclusionReason.UnderWeight => "Không đủ cân nặng",
+        ExclusionReason.CallLimitReached => "Đã đạt giới hạn số lượt gọi",
+        _ => "Không rõ"
     };
 }

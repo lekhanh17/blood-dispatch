@@ -9,11 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="DemoWeek2.cs" />
+    <Compile Remove="DemoCPSAT.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="DemoWeek2.cs" />
+    <None Include="DemoCPSAT.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,562 @@
+﻿using System.Text.Json;
+using BloodDispatch.Api.Dtos;
+using BloodDispatch.Domain.Entities;
+using BloodDispatch.Domain.Enums;
+using BloodDispatch.Infrastructure.Data;
+using BloodDispatch.Optimization;
+using Microsoft.EntityFrameworkCore;
+
+namespace BloodDispatch.Api.Services;
+
+// =====================================================================
+// DICH VU DIEU PHOI - cau noi giua co so du lieu va bo giai CP-SAT.
+//
+// Day la noi DUY NHAT trong luong that goi den DispatchSolver.
+// Controller chi nhan HTTP roi uy quyen xuong day; bo giai khong biet
+// gi ve EF Core. Nho tach lop nhu vay ma bo mo phong va API dung chung
+// duoc mot bo thuat toan.
+//
+// Luong xu ly:
+//   Buoc 0  Kiem tra ton kho. Du mau thi khong goi ai ca.
+//   Buoc 1  Leo thang dan: dung nhom mau -> nhom tuong thich -> noi rong
+//           ban kinh. Dung lai o bac dau tien giai duoc.
+//   Buoc 2  Ghi CallRound + Calls + DecisionLog trong MOT giao dich.
+//   Buoc 3  Day thong bao cho nhung nguoi duoc chon.
+//
+// Rang buoc cung C1-C4 KHONG BAO GIO duoc noi long qua cac bac leo thang.
+// Leo thang chi mo rong pham vi tim kiem, khong ha chuan an toan y te.
+// =====================================================================
+
+public sealed class DispatchService
+{
+    private readonly AppDbContext _db;
+    private readonly DispatchSolver _solver;
+    private readonly INotificationSender _notifier;
+    private readonly ILogger<DispatchService> _logger;
+
+    /// <summary>Toc do di chuyen trung binh trong do thi, km/h.</summary>
+    private const double UrbanSpeedKmh = 22.0;
+
+    /// <summary>So phut mot loi goi con hieu luc truoc khi coi nhu khong phan hoi.</summary>
+    private const int CallExpiryMinutes = 45;
+
+    /// <summary>Gia tri luu vao co so du lieu khi nguoi hien chua tung hien mau.</summary>
+    private const int NeverDonatedWeeks = -1;
+
+    /// <summary>
+    /// Thang leo thang. Moi bac mo rong pham vi tim kiem mot chut.
+    /// Dung lai ngay o bac dau tien cho ket qua kha thi.
+    /// </summary>
+    private static readonly (int Level, double RadiusMeters, bool SameGroupOnly, string Text)[] Ladder =
+    {
+        (1, 10_000, true,  "Cung nhom mau, ban kinh 10 km"),
+        (2, 10_000, false, "Cac nhom mau tuong thich, ban kinh 10 km"),
+        (3, 25_000, false, "Cac nhom mau tuong thich, ban kinh 25 km"),
+        (4, 50_000, false, "Cac nhom mau tuong thich, ban kinh 50 km")
+    };
+
+    private const double MaxRadiusMeters = 50_000;
+
+    public DispatchService(
+        AppDbContext db,
+        DispatchSolver solver,
+        INotificationSender notifier,
+        ILogger<DispatchService> logger)
+    {
+        _db = db;
+        _solver = solver;
+        _notifier = notifier;
+        _logger = logger;
+    }
+
+    // -----------------------------------------------------------------
+    public async Task<DispatchResponseDto> DispatchAsync(Guid requestId, CancellationToken ct = default)
+    {
+        var now = DateTimeOffset.Now;
+
+        var request = await _db.BloodRequests
+            .Include(r => r.Hospital)
+            .FirstOrDefaultAsync(r => r.Id == requestId, ct)
+            ?? throw new KeyNotFoundException($"Khong tim thay yeu cau {requestId}");
+
+        if (request.Status != RequestStatus.Open)
+            return new DispatchResponseDto
+            {
+                IsFeasible = false,
+                Message = $"Yeu cau da o trang thai {request.Status}, khong the dieu phoi tiep."
+            };
+
+        int remaining = request.UnitsNeeded - request.UnitsFulfilled;
+        if (remaining <= 0)
+            return new DispatchResponseDto
+            {
+                IsFeasible = true,
+                Message = "Yeu cau da duoc dap ung du."
+            };
+
+        // -------------------------------------------------------------
+        // BUOC 0 - ton kho tai cho. Khong lam phien ai neu kho con du.
+        // -------------------------------------------------------------
+        var stock = await _db.BloodInventories.FirstOrDefaultAsync(
+            i => i.HospitalId == request.HospitalId
+              && i.BloodGroup == request.BloodGroup
+              && i.RhFactor == request.RhFactor, ct);
+
+        if (stock is not null && stock.UnitsAvailable >= remaining)
+        {
+            stock.UnitsAvailable -= remaining;
+            stock.UpdatedAt = now;
+
+            request.UnitsFulfilled = request.UnitsNeeded;
+            request.Status = RequestStatus.Fulfilled;
+            request.ClosedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+
+            return new DispatchResponseDto
+            {
+                ServedFromInventory = true,
+                IsFeasible = true,
+                EscalationLevel = 0,
+                EscalationText = "Ton kho tai cho",
+                Message = $"Kho benh vien con du {remaining} don vi. Khong can goi nguoi hien."
+            };
+        }
+
+        // -------------------------------------------------------------
+        // Nap mot lan toan bo ung vien trong ban kinh lon nhat, sau do
+        // loc trong bo nho theo tung bac. Tranh truy van khong gian lap lai.
+        // -------------------------------------------------------------
+        var hospitalLocation = request.Hospital.Location;
+
+        var donorRows = await _db.Donors
+            .Where(d => d.Location.Distance(hospitalLocation) <= MaxRadiusMeters)
+            .Select(d => new
+            {
+                d.Id,
+                d.BloodGroup,
+                d.RhFactor,
+                d.DateOfBirth,
+                d.WeightKg,
+                d.IsAvailable,
+                d.HealthEligible,
+                d.LastDonationDate,
+                Meters = d.Location.Distance(hospitalLocation)
+            })
+            .ToListAsync(ct);
+
+        // Nhung nguoi da duoc goi o cac dot truoc cua CHINH yeu cau nay
+        var alreadyCalled = await _db.Calls
+            .Where(c => c.CallRound.BloodRequestId == requestId)
+            .Select(c => c.DonorId)
+            .ToListAsync(ct);
+        var calledSet = alreadyCalled.ToHashSet();
+
+        // So loi goi moi nguoi da nhan trong 30 ngay qua - phuc vu rang buoc C5
+        var since = now.AddDays(-30);
+        var recentCounts = await _db.Calls
+            .Where(c => c.SentAt >= since)
+            .GroupBy(c => c.DonorId)
+            .Select(g => new { DonorId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.DonorId, x => x.Count, ct);
+
+        var today = DateOnly.FromDateTime(now.Date);
+
+        var allCandidates = donorRows
+            .Where(d => !calledSet.Contains(d.Id))
+            .Select(d => new
+            {
+                d.Meters,
+                Candidate = new DonorCandidate
+                {
+                    DonorId = d.Id,
+                    DisplayName = MaskName(d.Id),
+                    BloodGroup = d.BloodGroup,
+                    RhFactor = d.RhFactor,
+                    DistanceMeters = d.Meters,
+                    TravelTimeMinutes = EstimateTravelMinutes(d.Meters),
+                    WeeksSinceLastDonation = WeeksSince(d.LastDonationDate, today),
+                    RecentCallCount = recentCounts.GetValueOrDefault(d.Id, 0),
+                    IsAvailable = d.IsAvailable,
+                    HealthEligible = d.HealthEligible,
+                    Age = CalculateAge(d.DateOfBirth, today),
+                    WeightKg = d.WeightKg
+                }
+            })
+            .ToList();
+
+        var solverInput = new BloodRequestInput
+        {
+            RequestId = request.Id,
+            HospitalName = request.Hospital.Name,
+            BloodGroup = request.BloodGroup,
+            RhFactor = request.RhFactor,
+            UnitsNeeded = remaining,
+            Deadline = request.Deadline,
+            Priority = request.Priority
+        };
+
+        // -------------------------------------------------------------
+        // BUOC 1 - leo thang cho den khi giai duoc
+        // -------------------------------------------------------------
+        DispatchResult? result = null;
+        int usedLevel = 0;
+        string usedText = string.Empty;
+
+        foreach (var (level, radius, sameGroupOnly, text) in Ladder)
+        {
+            // Bac 1 chi co nghia khi benh nhan khong phai AB duong,
+            // vi AB duong nhan duoc tat ca nen "cung nhom" khong thu hep gi.
+            var pool = allCandidates
+                .Where(c => c.Meters <= radius)
+                .Select(c => c.Candidate)
+                .ToList();
+
+            if (pool.Count == 0) continue;
+
+            var options = SolverOptions.ForPriority(request.Priority, sameGroupOnly);
+            var attempt = _solver.Solve(solverInput, pool, options, now);
+
+            _logger.LogInformation(
+                "Yeu cau {RequestId} bac {Level}: {Pool} ung vien, {Eligible} hop le, {Status}",
+                requestId, level, attempt.CandidatePoolSize, attempt.EligibleCount, attempt.SolverStatus);
+
+            result = attempt;
+            usedLevel = level;
+            usedText = text;
+
+            if (attempt.IsFeasible) break;
+        }
+
+        if (result is null)
+            return new DispatchResponseDto
+            {
+                IsFeasible = false,
+                EscalationLevel = Ladder[^1].Level,
+                EscalationText = "Da mo rong toi da",
+                Message = "Khong co nguoi hien nao trong ban kinh 50 km.",
+                InventoryHints = await FindInventoryElsewhereAsync(request, ct)
+            };
+
+        // -------------------------------------------------------------
+        // Khong kha thi o moi bac - he thong phai biet noi khong.
+        // -------------------------------------------------------------
+        if (!result.IsFeasible)
+        {
+            request.EscalationLevel = usedLevel;
+            await _db.SaveChangesAsync(ct);
+
+            return new DispatchResponseDto
+            {
+                IsFeasible = false,
+                EscalationLevel = usedLevel,
+                EscalationText = usedText,
+                SolverStatus = result.SolverStatus,
+                SolverDurationMs = result.SolverDurationMs,
+                CandidatePoolSize = result.CandidatePoolSize,
+                EligibleCount = result.EligibleCount,
+                ExpectedUnits = result.ExpectedUnits,
+                RequiredExpectedUnits = result.RequiredExpectedUnits,
+                ExclusionBreakdown = BuildBreakdown(result.ExclusionBreakdown),
+                InventoryHints = await FindInventoryElsewhereAsync(request, ct),
+                Message = "Khong du nguoi hien dap ung duoc yeu cau nay. "
+                        + "Can chuyen sang dieu phoi lien vien."
+            };
+        }
+
+        // -------------------------------------------------------------
+        // BUOC 2 - ghi xuong co so du lieu trong MOT giao dich.
+        //
+        // Neu ghi Calls thanh cong ma DecisionLog that bai thi he thong
+        // da lam phien nguoi ta ma khong luu duoc ly do. Trong y te day
+        // la loi nghiem trong, nen hai thao tac phai cung song cung chet.
+        // -------------------------------------------------------------
+        int nextRound = await _db.CallRounds
+            .Where(r => r.BloodRequestId == requestId)
+            .CountAsync(ct) + 1;
+
+        var callRound = new CallRound
+        {
+            Id = Guid.NewGuid(),
+            BloodRequestId = requestId,
+            RoundNumber = nextRound,
+            EscalationLevel = usedLevel,
+            CandidateCount = result.EligibleCount,
+            SolverDurationMs = result.SolverDurationMs,
+            CreatedAt = now
+        };
+
+        var calls = result.Selected.Select(s => new Call
+        {
+            Id = Guid.NewGuid(),
+            CallRoundId = callRound.Id,
+            DonorId = s.Donor.DonorId,
+            SentAt = now,
+            ExpiresAt = now.AddMinutes(CallExpiryMinutes),
+            Channel = NotificationChannel.Fcm,
+            Score = (decimal)s.Cost,
+            PredictedProbability = (decimal)s.Probability,
+            TravelTimeMinutes = s.Donor.TravelTimeMinutes,
+            DistanceMeters = s.Donor.DistanceMeters,
+            WeeksSinceLastDonation = s.Donor.WeeksSinceLastDonation == int.MaxValue
+                ? NeverDonatedWeeks
+                : s.Donor.WeeksSinceLastDonation,
+            RecentCallCount = s.Donor.RecentCallCount,
+            ResponseStatus = CallResponseStatus.Pending
+        }).ToList();
+
+        var decisionLog = new DecisionLog
+        {
+            Id = Guid.NewGuid(),
+            CallRoundId = callRound.Id,
+            CreatedAt = now,
+            PayloadJson = BuildDecisionPayload(result, usedLevel, usedText, remaining)
+        };
+
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            _db.CallRounds.Add(callRound);
+            _db.Calls.AddRange(calls);
+            _db.DecisionLogs.Add(decisionLog);
+
+            request.EscalationLevel = usedLevel;
+
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        // -------------------------------------------------------------
+        // BUOC 3 - day thong bao. Nam NGOAI giao dich: thong bao that bai
+        // khong duoc phep lam quay lui du lieu da ghi.
+        // -------------------------------------------------------------
+        await _notifier.SendCallsAsync(request, calls, ct);
+
+        var callByDonor = calls.ToDictionary(c => c.DonorId, c => c.Id);
+
+        return new DispatchResponseDto
+        {
+            IsFeasible = true,
+            EscalationLevel = usedLevel,
+            EscalationText = usedText,
+            CallRoundId = callRound.Id,
+            RoundNumber = nextRound,
+            SolverStatus = result.SolverStatus,
+            SolverDurationMs = result.SolverDurationMs,
+            CandidatePoolSize = result.CandidatePoolSize,
+            EligibleCount = result.EligibleCount,
+            SelectedCount = result.Selected.Count,
+            ExpectedUnits = Math.Round(result.ExpectedUnits, 2),
+            RequiredExpectedUnits = Math.Round(result.RequiredExpectedUnits, 2),
+            TotalCost = Math.Round(result.TotalCost, 2),
+            Selected = result.Selected.Select(s => new SelectedDonorDto
+            {
+                DonorId = s.Donor.DonorId,
+                CallId = callByDonor[s.Donor.DonorId],
+                DisplayName = s.Donor.DisplayName,
+                BloodGroupText = FormatGroup(s.Donor.BloodGroup, s.Donor.RhFactor),
+                DistanceKm = Math.Round(s.Donor.DistanceMeters / 1000.0, 2),
+                TravelTimeMinutes = s.Donor.TravelTimeMinutes,
+                PredictedProbability = Math.Round(s.Probability, 3),
+                Cost = Math.Round(s.Cost, 3),
+                Reason = s.Explain()
+            }).ToList()
+        };
+    }
+
+    // -----------------------------------------------------------------
+    // Nguoi hien phan hoi mot loi goi.
+    // -----------------------------------------------------------------
+    public async Task<BloodRequestDto> RespondAsync(
+        Guid callId, bool accept, CancellationToken ct = default)
+    {
+        var now = DateTimeOffset.Now;
+
+        var call = await _db.Calls
+            .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest).ThenInclude(b => b.Hospital)
+            .FirstOrDefaultAsync(c => c.Id == callId, ct)
+            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
+        if (call.ResponseStatus != CallResponseStatus.Pending)
+            throw new InvalidOperationException("Loi goi nay da duoc phan hoi truoc do.");
+
+        var request = call.CallRound.BloodRequest;
+
+        call.ResponseStatus = accept ? CallResponseStatus.Accepted : CallResponseStatus.Declined;
+        call.RespondedAt = now;
+
+        if (accept)
+        {
+            request.UnitsFulfilled++;
+
+            _db.Donations.Add(new Donation
+            {
+                Id = Guid.NewGuid(),
+                DonorId = call.DonorId,
+                HospitalId = request.HospitalId,
+                BloodRequestId = request.Id,
+                DonatedAt = now,
+                VolumeMl = 350
+            });
+
+            var donor = await _db.Donors.FirstAsync(d => d.Id == call.DonorId, ct);
+            donor.LastDonationDate = DateOnly.FromDateTime(now.Date);
+            donor.UpdatedAt = now;
+
+            if (request.UnitsFulfilled >= request.UnitsNeeded)
+            {
+                request.Status = RequestStatus.Fulfilled;
+                request.ClosedAt = now;
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+        return await GetRequestAsync(request.Id, ct);
+    }
+
+    // -----------------------------------------------------------------
+    public async Task<BloodRequestDto> GetRequestAsync(Guid requestId, CancellationToken ct = default)
+    {
+        var r = await _db.BloodRequests
+            .Include(x => x.Hospital)
+            .FirstOrDefaultAsync(x => x.Id == requestId, ct)
+            ?? throw new KeyNotFoundException($"Khong tim thay yeu cau {requestId}");
+
+        var callStats = await _db.Calls
+            .Where(c => c.CallRound.BloodRequestId == requestId)
+            .GroupBy(c => c.ResponseStatus)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        return new BloodRequestDto
+        {
+            Id = r.Id,
+            HospitalName = r.Hospital.Name,
+            BloodGroupText = FormatGroup(r.BloodGroup, r.RhFactor),
+            UnitsNeeded = r.UnitsNeeded,
+            UnitsFulfilled = r.UnitsFulfilled,
+            Deadline = r.Deadline,
+            Priority = r.Priority.ToString(),
+            Status = r.Status.ToString(),
+            EscalationLevel = r.EscalationLevel,
+            CreatedAt = r.CreatedAt,
+            TotalCallsSent = callStats.Sum(x => x.Count),
+            TotalAccepted = callStats
+                .Where(x => x.Status == CallResponseStatus.Accepted)
+                .Sum(x => x.Count),
+            MinutesRemaining = Math.Max(0, (int)(r.Deadline - DateTimeOffset.Now).TotalMinutes)
+        };
+    }
+
+    // =================================================================
+    // Ham phu tro
+    // =================================================================
+
+    private async Task<List<InventoryHintDto>> FindInventoryElsewhereAsync(
+        BloodRequest request, CancellationToken ct)
+    {
+        var here = request.Hospital.Location;
+
+        return await _db.BloodInventories
+            .Include(i => i.Hospital)
+            .Where(i => i.HospitalId != request.HospitalId
+                     && i.BloodGroup == request.BloodGroup
+                     && i.RhFactor == request.RhFactor
+                     && i.UnitsAvailable > 0)
+            .OrderByDescending(i => i.UnitsAvailable)
+            .Select(i => new InventoryHintDto
+            {
+                HospitalName = i.Hospital.Name,
+                UnitsAvailable = i.UnitsAvailable,
+                DistanceKm = Math.Round(i.Hospital.Location.Distance(here) / 1000.0, 1)
+            })
+            .ToListAsync(ct);
+    }
+
+    private static List<ExclusionDto> BuildBreakdown(
+        IReadOnlyDictionary<ExclusionReason, int> breakdown)
+        => breakdown
+            .Where(kv => kv.Value > 0)
+            .OrderByDescending(kv => kv.Value)
+            .Select(kv => new ExclusionDto
+            {
+                Reason = kv.Key.ToString(),
+                ReasonText = DescribeReason(kv.Key),
+                Count = kv.Value
+            })
+            .ToList();
+
+    private static string DescribeReason(ExclusionReason r) => r switch
+    {
+        ExclusionReason.BloodIncompatible => "Nhom mau khong tuong thich",
+        ExclusionReason.DonationGapNotMet => "Chua du khoang cach giua hai lan hien",
+        ExclusionReason.CannotArriveInTime => "Khong kip den truoc han chot",
+        ExclusionReason.HealthNotEligible => "Khong du dieu kien suc khoe",
+        ExclusionReason.AgeOutOfRange => "Tuoi ngoai khoang cho phep",
+        ExclusionReason.UnderWeight => "Khong du can nang",
+        ExclusionReason.CallLimitReached => "Da cham tran so loi goi trong 30 ngay",
+        _ => r.ToString()
+    };
+
+    /// <summary>
+    /// Ban ghi lai cua bo giai, luu nguyen van de truy vet ve sau.
+    /// Day la thu khien he thong nay la he ho tro ra quyet dinh chu khong
+    /// phai phan mem quan ly: moi quyet dinh deu giai thich duoc.
+    /// </summary>
+    private static string BuildDecisionPayload(
+        DispatchResult result, int level, string levelText, int unitsRemaining)
+    {
+        var payload = new
+        {
+            escalationLevel = level,
+            escalationText = levelText,
+            unitsRemaining,
+            solverStatus = result.SolverStatus,
+            solverDurationMs = result.SolverDurationMs,
+            candidatePoolSize = result.CandidatePoolSize,
+            eligibleCount = result.EligibleCount,
+            expectedUnits = Math.Round(result.ExpectedUnits, 4),
+            requiredExpectedUnits = Math.Round(result.RequiredExpectedUnits, 4),
+            totalCost = Math.Round(result.TotalCost, 4),
+            selected = result.Selected.Select(s => new
+            {
+                donorId = s.Donor.DonorId,
+                probability = Math.Round(s.Probability, 4),
+                cost = Math.Round(s.Cost, 4),
+                fatigueTerm = Math.Round(s.FatigueTerm, 4),
+                rarityTerm = Math.Round(s.RarityTerm, 4),
+                distanceTerm = Math.Round(s.DistanceTerm, 4),
+                availabilityTerm = Math.Round(s.AvailabilityTerm, 4),
+                distanceMeters = Math.Round(s.Donor.DistanceMeters, 1),
+                travelTimeMinutes = s.Donor.TravelTimeMinutes,
+                explain = s.Explain()
+            }),
+            exclusionBreakdown = result.ExclusionBreakdown
+                .Where(kv => kv.Value > 0)
+                .ToDictionary(kv => kv.Key.ToString(), kv => kv.Value)
+        };
+
+        return JsonSerializer.Serialize(payload);
+    }
+
+    private static int EstimateTravelMinutes(double meters)
+        => (int)Math.Ceiling(meters / 1000.0 / UrbanSpeedKmh * 60);
+
+    private static int WeeksSince(DateOnly? last, DateOnly today)
+        => last is { } d ? (today.DayNumber - d.DayNumber) / 7 : int.MaxValue;
+
+    private static int CalculateAge(DateOnly dob, DateOnly today)
+    {
+        int age = today.Year - dob.Year;
+        if (dob.AddYears(age) > today) age--;
+        return age;
+    }
+
+    /// <summary>
+    /// Che ten tren man hinh de xuat. Dieu phoi vien chi can biet ai de goi
+    /// sau khi nguoi do dong y, khong can thay danh tinh tu truoc.
+    /// </summary>
+    private static string MaskName(Guid donorId) => "ND-" + donorId.ToString()[..8].ToUpperInvariant();
+
+    private static string FormatGroup(BloodGroup g, RhFactor rh)
+        => g + (rh == RhFactor.Positive ? "+" : "-");
+}

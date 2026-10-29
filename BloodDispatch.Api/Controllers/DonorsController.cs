@@ -1,0 +1,145 @@
+﻿using System.Security.Claims;
+using BloodDispatch.Api.Dtos;
+using BloodDispatch.Domain.Entities;
+using BloodDispatch.Infrastructure.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace BloodDispatch.Api.Controllers;
+
+// =====================================================================
+// MAN HINH HO SO CUA NGUOI HIEN
+//
+// Moi endpoint o day deu lam viec voi "nguoi dang dang nhap", danh tinh
+// doc tu claim trong token chu KHONG nhan qua duong dan URL.
+//
+// Day la khac biet an ninh quan trong: neu de /api/donors/{id} thi bat ky
+// ai cung xem duoc ho so y te cua bat ky ai chi can doan dung ma. Lo hong
+// do goi la IDOR - Insecure Direct Object Reference.
+// =====================================================================
+
+[ApiController]
+[Route("api/donors")]
+[Authorize]
+public sealed class DonorsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+
+    private const int MinGapDays = 84;
+
+    public DonorsController(AppDbContext db) => _db = db;
+
+    // -----------------------------------------------------------------
+    [HttpGet("me")]
+    public async Task<ActionResult<DonorProfileDto>> GetMe(CancellationToken ct)
+    {
+        var userId = GetUserId();
+
+        var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
+        if (donor is null)
+            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var since = DateTimeOffset.Now.AddDays(-30);
+
+        int totalDonations = await _db.Donations.CountAsync(x => x.DonorId == donor.Id, ct);
+        int recentCalls = await _db.Calls.CountAsync(
+            c => c.DonorId == donor.Id && c.SentAt >= since, ct);
+
+        DateOnly? nextEligible = donor.LastDonationDate is { } last
+            ? last.AddDays(MinGapDays)
+            : null;
+
+        int age = today.Year - donor.DateOfBirth.Year;
+        if (donor.DateOfBirth.AddYears(age) > today) age--;
+
+        return Ok(new DonorProfileDto
+        {
+            DonorId = donor.Id,
+            FullName = User.FindFirst("fullName")?.Value ?? string.Empty,
+            BloodGroupText = donor.BloodGroup
+                + (donor.RhFactor == Domain.Enums.RhFactor.Positive ? "+" : "-"),
+            Age = age,
+            WeightKg = donor.WeightKg,
+            AddressText = donor.AddressText,
+            IsAvailable = donor.IsAvailable,
+            HealthEligible = donor.HealthEligible,
+            LastDonationDate = donor.LastDonationDate,
+            TotalDonations = totalDonations,
+            NextEligibleDate = nextEligible,
+            EligibleNow = nextEligible is null || nextEligible <= today,
+            CallsReceivedLast30Days = recentCalls
+        });
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Bat tat trang thai san sang. Tat khong co nghia la khong bao gio
+    /// duoc goi - no lam tang chi phi trong ham muc tieu, nen thuat toan
+    /// chi goi khi khong con lua chon nao khac.
+    /// </summary>
+    [HttpPut("me/availability")]
+    public async Task<IActionResult> SetAvailability(
+        [FromBody] AvailabilityDto dto, CancellationToken ct)
+    {
+        var userId = GetUserId();
+
+        var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
+        if (donor is null)
+            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+
+        donor.IsAvailable = dto.IsAvailable;
+        donor.UpdatedAt = DateTimeOffset.Now;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            isAvailable = donor.IsAvailable,
+            message = donor.IsAvailable
+                ? "Ban dang o trang thai san sang nhan loi goi."
+                : "Da tat trang thai san sang."
+        });
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>Dang ky thiet bi de nhan thong bao day. Ung dung Flutter goi khi khoi dong.</summary>
+    [HttpPost("me/device")]
+    public async Task<IActionResult> RegisterDevice(
+        [FromBody] RegisterDeviceDto dto, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dto.FcmToken))
+            return BadRequest(new { message = "Thieu ma thiet bi." });
+
+        var userId = GetUserId();
+
+        var device = await _db.Devices.FirstOrDefaultAsync(
+            d => d.UserId == userId && d.FcmToken == dto.FcmToken, ct);
+
+        if (device is null)
+        {
+            device = new Device
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                FcmToken = dto.FcmToken,
+                Platform = dto.Platform
+            };
+            _db.Devices.Add(device);
+        }
+
+        device.LastSeenAt = DateTimeOffset.Now;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = "Da dang ky thiet bi." });
+    }
+
+    // -----------------------------------------------------------------
+    private Guid GetUserId()
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(claim, out var id)
+            ? id
+            : throw new UnauthorizedAccessException("Token khong chua danh tinh hop le.");
+    }
+}

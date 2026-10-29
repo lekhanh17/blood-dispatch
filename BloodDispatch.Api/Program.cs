@@ -1,8 +1,13 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using BloodDispatch.Api.Services;
 using BloodDispatch.Infrastructure.Data;
 using BloodDispatch.Optimization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
 
 // ---------------------------------------------------------------------
 // PHAN 1 - DANG KY DICH VU
@@ -10,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 // ---------------------------------------------------------------------
 var builder = WebApplication.CreateBuilder(args);
 
-// Ket noi co so du lieu.
+// --- Co so du lieu ---
 // UseNetTopologySuite BAT BUOC phai co - thieu no thi moi truy van
 // Location.Distance(...) deu loi khi chay.
 builder.Services.AddDbContext<AppDbContext>(opt =>
@@ -18,14 +23,62 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
         builder.Configuration.GetConnectionString("DefaultConnection"),
         x => x.UseNetTopologySuite()));
 
-// Bo giai CP-SAT khong giu trang thai nen dung Singleton duoc,
-// tiet kiem chi phi khoi tao cho moi lan goi.
+// --- Identity o che do CHI JWT ---
+// Dung AddIdentityCore chu khong phai AddIdentity: ban day du se keo theo
+// ca cookie va SignInManager, nhung day la backend cho ung dung di dong
+// nen khong can cookie. Kiem mat khau bang UserManager.CheckPasswordAsync.
+builder.Services
+    .AddIdentityCore<ApplicationUser>(o =>
+    {
+        o.Password.RequiredLength = 8;
+        o.Password.RequireNonAlphanumeric = false;
+        o.Password.RequireUppercase = false;
+        o.User.RequireUniqueEmail = true;
+
+        o.Lockout.MaxFailedAccessAttempts = 5;
+        o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    })
+    .AddRoles<IdentityRole<Guid>>()
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders();
+
+// --- Xac thuc bang JWT ---
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? throw new InvalidOperationException("Thieu Jwt:Key trong appsettings.json");
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(o =>
+    {
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+
+            ValidateAudience = true,
+            ValidAudience = builder.Configuration["Jwt:Audience"],
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+
+            ValidateLifetime = true,
+            // Mac dinh .NET cho phep lech 5 phut. Access token chi song 15 phut
+            // nen 5 phut la qua nhieu - siet ve 30 giay.
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+// --- Dich vu cua do an ---
+// Bo giai CP-SAT khong giu trang thai nen dung Singleton duoc.
 builder.Services.AddSingleton<DispatchSolver>();
 
-// Dich vu dieu phoi co dung AppDbContext nen phai Scoped theo vong doi request.
+// Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
 builder.Services.AddScoped<DispatchService>();
+builder.Services.AddScoped<TokenService>();
 
-// Tuan nay chi ghi log. Tuan sau doi dong duoi thanh
+// Tuan nay chi ghi log. Khi lam thong bao day thi doi dong duoi thanh
 // builder.Services.AddScoped<INotificationSender, FirebaseNotificationSender>();
 builder.Services.AddScoped<INotificationSender, ConsoleNotificationSender>();
 
@@ -33,18 +86,54 @@ builder.Services.AddControllers()
     .AddJsonOptions(o =>
     {
         // Tra enum duoi dang chuoi ("A", "Positive") thay vi so (1, 1).
-        // Doc JSON tren Swagger de hieu hon han.
         o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
 
+// --- Swagger co o nhap token ---
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(o =>
+{
+    o.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "BloodDispatch API",
+        Version = "v1",
+        Description = "He thong ho tro ra quyet dinh dieu phoi nguoi hien mau khan cap"
+    });
+
+    o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Dan access token vao day, KHONG can go chu Bearer."
+    });
+
+    o.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            },
+            Array.Empty<string>()
+        }
+    });
+});
 
 // ---------------------------------------------------------------------
 // PHAN 2 - DUNG UNG DUNG
 // Sau dong nay khong dang ky dich vu duoc nua.
 // ---------------------------------------------------------------------
 var app = builder.Build();
+
+// Tao ba vai tro neu chua co. Chay mot lan moi khi khoi dong.
+await SeedRolesAsync(app.Services);
 
 // ---------------------------------------------------------------------
 // PHAN 3 - DUONG ONG XU LY REQUEST
@@ -58,10 +147,23 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-// Chua bat xac thuc trong tuan nay - controller dang de [AllowAnonymous].
-// Khi lam xong AuthController thi them app.UseAuthentication(); NGAY TREN dong duoi.
+// UseAuthentication PHAI nam tren UseAuthorization:
+// xac dinh ban la ai truoc, roi moi xet ban duoc lam gi.
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
 app.Run();
+
+
+// ---------------------------------------------------------------------
+static async Task SeedRolesAsync(IServiceProvider services)
+{
+    using var scope = services.CreateScope();
+    var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+
+    foreach (var name in new[] { "Donor", "Dispatcher", "Admin" })
+        if (!await roles.RoleExistsAsync(name))
+            await roles.CreateAsync(new IdentityRole<Guid>(name));
+}

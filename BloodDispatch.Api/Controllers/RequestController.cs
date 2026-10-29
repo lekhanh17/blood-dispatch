@@ -19,7 +19,7 @@ namespace BloodDispatch.Api.Controllers;
 
 [ApiController]
 [Route("api/requests")]
-[AllowAnonymous]
+[Authorize(Roles = "Dispatcher,Admin")]
 public sealed class RequestsController : ControllerBase
 {
     private readonly AppDbContext _db;

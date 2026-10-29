@@ -367,7 +367,7 @@ public sealed class DispatchService
     // Nguoi hien phan hoi mot loi goi.
     // -----------------------------------------------------------------
     public async Task<BloodRequestDto> RespondAsync(
-        Guid callId, bool accept, CancellationToken ct = default)
+        Guid callId, bool accept, Guid? callerDonorId = null, CancellationToken ct = default)
     {
         var now = DateTimeOffset.Now;
 
@@ -376,8 +376,21 @@ public sealed class DispatchService
             .FirstOrDefaultAsync(c => c.Id == callId, ct)
             ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
 
+        // Chong IDOR: chi chinh chu moi phan hoi duoc loi goi cua minh.
+        // Tra ve "khong tim thay" chu khong phai "khong co quyen", de nguoi
+        // la khong do duoc ma nao ton tai ma nao khong.
+        if (callerDonorId is { } owner && call.DonorId != owner)
+            throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
         if (call.ResponseStatus != CallResponseStatus.Pending)
             throw new InvalidOperationException("Loi goi nay da duoc phan hoi truoc do.");
+
+        if (call.ExpiresAt < now)
+        {
+            call.ResponseStatus = CallResponseStatus.Expired;
+            await _db.SaveChangesAsync(ct);
+            throw new InvalidOperationException("Loi goi nay da het han.");
+        }
 
         var request = call.CallRound.BloodRequest;
 

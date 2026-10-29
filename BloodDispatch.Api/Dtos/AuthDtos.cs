@@ -1,0 +1,90 @@
+﻿using BloodDispatch.Domain.Enums;
+
+namespace BloodDispatch.Api.Dtos;
+
+// =====================================================================
+// DTO cua luong xac thuc.
+// =====================================================================
+
+/// <summary>Dang ky tai khoan nguoi hien. Tao mot luc ca AspNetUsers va Donors.</summary>
+public sealed class RegisterDto
+{
+    public string Email { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string PhoneNumber { get; set; } = string.Empty;
+
+    public BloodGroup BloodGroup { get; set; }
+    public RhFactor RhFactor { get; set; }
+    public DateOnly DateOfBirth { get; set; }
+    public Gender Gender { get; set; }
+    public decimal WeightKg { get; set; }
+
+    /// <summary>Vi do, vi du 10.7553 cho khu vuc Quan 5 TP.HCM.</summary>
+    public double Latitude { get; set; }
+    /// <summary>Kinh do, vi du 106.6600.</summary>
+    public double Longitude { get; set; }
+
+    public string AddressText { get; set; } = string.Empty;
+}
+
+public sealed class LoginDto
+{
+    public string Email { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+}
+
+public sealed class RefreshDto
+{
+    public Guid UserId { get; set; }
+    public string RefreshToken { get; set; } = string.Empty;
+}
+
+/// <summary>Cap token tra ve sau khi dang nhap thanh cong.</summary>
+public sealed class AuthResultDto
+{
+    public Guid UserId { get; set; }
+    public Guid? DonorId { get; set; }
+    public string FullName { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public List<string> Roles { get; set; } = new();
+
+    public string AccessToken { get; set; } = string.Empty;
+    public DateTimeOffset AccessTokenExpiresAt { get; set; }
+
+    public string RefreshToken { get; set; } = string.Empty;
+}
+
+/// <summary>Ho so nguoi hien dang dang nhap.</summary>
+public sealed class DonorProfileDto
+{
+    public Guid DonorId { get; set; }
+    public string FullName { get; set; } = string.Empty;
+    public string BloodGroupText { get; set; } = string.Empty;
+    public int Age { get; set; }
+    public decimal WeightKg { get; set; }
+    public string AddressText { get; set; } = string.Empty;
+
+    public bool IsAvailable { get; set; }
+    public bool HealthEligible { get; set; }
+
+    public DateOnly? LastDonationDate { get; set; }
+    public int TotalDonations { get; set; }
+
+    /// <summary>Ngay som nhat duoc hien lai, tinh theo khoang gian cach 84 ngay.</summary>
+    public DateOnly? NextEligibleDate { get; set; }
+    public bool EligibleNow { get; set; }
+
+    public int CallsReceivedLast30Days { get; set; }
+}
+
+public sealed class AvailabilityDto
+{
+    public bool IsAvailable { get; set; }
+}
+
+public sealed class RegisterDeviceDto
+{
+    public string FcmToken { get; set; } = string.Empty;
+    public string Platform { get; set; } = "android";
+}

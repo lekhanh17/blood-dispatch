@@ -183,10 +183,16 @@ public sealed class AuthController : ControllerBase
         var (accessToken, expiresAt) = _tokens.CreateAccessToken(user, roles);
         var refreshToken = await _tokens.IssueRefreshTokenAsync(user);
 
+        string? hospitalName = user.HospitalId is { } hid
+            ? await _db.Hospitals.Where(h => h.Id == hid).Select(h => h.Name).FirstOrDefaultAsync()
+            : null;
+
         return new AuthResultDto
         {
             UserId = user.Id,
             DonorId = donorId,
+            HospitalId = user.HospitalId,
+            HospitalName = hospitalName,
             FullName = user.FullName,
             Email = user.Email ?? string.Empty,
             Roles = roles.ToList(),

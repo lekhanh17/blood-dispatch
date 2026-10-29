@@ -2,7 +2,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using NetTopologySuite.Geometries;
 
 namespace BloodDispatch.Infrastructure.Data;
 
@@ -10,6 +9,13 @@ public class ApplicationUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>
+    /// Benh vien ma dieu phoi vien nay truc thuoc.
+    /// NULL voi tai khoan nguoi hien va voi quan tri vien toan he thong.
+    /// Dieu phoi vien chi thao tac duoc tren yeu cau mau cua benh vien nay.
+    /// </summary>
+    public Guid? HospitalId { get; set; }
 }
 
 public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
@@ -29,6 +35,20 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+
+        b.Entity<ApplicationUser>(e =>
+        {
+            e.Property(u => u.FullName).HasMaxLength(150);
+
+            // Khoa ngoai co the NULL. Restrict de khong the xoa benh vien
+            // khi van con dieu phoi vien truc thuoc.
+            e.HasOne<Hospital>()
+             .WithMany()
+             .HasForeignKey(u => u.HospitalId)
+             .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(u => u.HospitalId);
+        });
 
         b.Entity<Donor>(e =>
         {

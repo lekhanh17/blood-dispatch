@@ -391,7 +391,11 @@ namespace BloodDispatch.Infrastructure.Migrations
 
                     b.Property<string>("FullName")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("HospitalId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("bit");
@@ -427,6 +431,8 @@ namespace BloodDispatch.Infrastructure.Migrations
                         .HasColumnType("nvarchar(256)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("HospitalId");
 
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
@@ -656,6 +662,14 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Navigation("Donor");
 
                     b.Navigation("Hospital");
+                });
+
+            modelBuilder.Entity("BloodDispatch.Infrastructure.Data.ApplicationUser", b =>
+                {
+                    b.HasOne("BloodDispatch.Domain.Entities.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("HospitalId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

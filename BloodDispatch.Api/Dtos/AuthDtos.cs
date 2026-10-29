@@ -45,6 +45,11 @@ public sealed class AuthResultDto
 {
     public Guid UserId { get; set; }
     public Guid? DonorId { get; set; }
+
+    /// <summary>Benh vien ma dieu phoi vien truc thuoc. Null voi nguoi hien.</summary>
+    public Guid? HospitalId { get; set; }
+    public string? HospitalName { get; set; }
+
     public string FullName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public List<string> Roles { get; set; } = new();

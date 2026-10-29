@@ -62,6 +62,15 @@ public sealed class TokenService
 
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 
+        // Pham vi benh vien cua dieu phoi vien. Nhung thang vao token de moi
+        // lan goi API khong phai tra lai co so du lieu.
+        //
+        // Danh doi: doi benh vien cua mot nguoi thi token cu van mang benh vien
+        // cu cho den khi het han, toi da 15 phut. Chap nhan duoc, va cung la
+        // ly do access token phai ngan han.
+        if (user.HospitalId is { } hospitalId)
+            claims.Add(new Claim("hospitalId", hospitalId.ToString()));
+
         var token = new JwtSecurityToken(
             issuer: _cfg["Jwt:Issuer"],
             audience: _cfg["Jwt:Audience"],

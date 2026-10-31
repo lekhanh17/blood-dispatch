@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json.Serialization;
 using BloodDispatch.Api.Services;
 using BloodDispatch.Infrastructure.Data;
@@ -44,7 +44,7 @@ builder.Services
 
 // --- Xac thuc bang JWT ---
 var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException("Thieu Jwt:Key trong appsettings.json");
+    ?? throw new InvalidOperationException("Thiếu Jwt:Key trong appsettings.json");
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -97,7 +97,7 @@ builder.Services.AddSwaggerGen(o =>
     {
         Title = "BloodDispatch API",
         Version = "v1",
-        Description = "He thong ho tro ra quyet dinh dieu phoi nguoi hien mau khan cap"
+        Description = "Hệ thống hỗ trợ ra quyết định điều phối người hiến máu khẩn cấp"
     });
 
     o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -107,7 +107,7 @@ builder.Services.AddSwaggerGen(o =>
         Scheme = "bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Dan access token vao day, KHONG can go chu Bearer."
+        Description = "Dán access token vào đây, không cần gõ chữ Bearer."
     });
 
     o.AddSecurityRequirement(new OpenApiSecurityRequirement

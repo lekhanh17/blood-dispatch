@@ -44,7 +44,7 @@ builder.Services
 
 // --- Xac thuc bang JWT ---
 var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException("Thiếu Jwt:Key trong appsettings.json");
+    ?? throw new InvalidOperationException("Thieu Jwt:Key trong appsettings.json");
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -97,7 +97,7 @@ builder.Services.AddSwaggerGen(o =>
     {
         Title = "BloodDispatch API",
         Version = "v1",
-        Description = "Hệ thống hỗ trợ ra quyết định điều phối người hiến máu khẩn cấp"
+        Description = "He thong ho tro ra quyet dinh dieu phoi nguoi hien mau khan cap"
     });
 
     o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -107,7 +107,7 @@ builder.Services.AddSwaggerGen(o =>
         Scheme = "bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Dán access token vào đây, không cần gõ chữ Bearer."
+        Description = "Dan access token vao day, KHONG can go chu Bearer."
     });
 
     o.AddSecurityRequirement(new OpenApiSecurityRequirement
@@ -145,7 +145,12 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+// Chi chuyen huong sang HTTPS o moi truong that.
+// Khi phat trien, thiet bi gia lap Android goi vao http://10.0.2.2:<cong>
+// va KHONG tin chung chi tu ky cua localhost, nen bat chuyen huong o day
+// se lam moi loi goi tu dien thoai that bai voi ma 307.
+if (!app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
 
 // UseAuthentication PHAI nam tren UseAuthorization:
 // xac dinh ban la ai truoc, roi moi xet ban duoc lam gi.

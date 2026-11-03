@@ -56,6 +56,10 @@ public sealed class SelectedDonorDto
     public double PredictedProbability { get; set; }
     public double Cost { get; set; }
 
+    /// <summary>Vi do va kinh do de ve len ban do.</summary>
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+
     /// <summary>Cau giai thich hien tren man hinh De xuat goi.</summary>
     public string Reason { get; set; } = string.Empty;
 }
@@ -88,6 +92,12 @@ public sealed class DispatchResponseDto
 
     public Guid? CallRoundId { get; set; }
     public int RoundNumber { get; set; }
+
+    /// <summary>Toa do benh vien va ban kinh tim kiem cua bac leo thang da dung.
+    /// Dung de dinh tam ban do va ve vong ban kinh.</summary>
+    public double HospitalLatitude { get; set; }
+    public double HospitalLongitude { get; set; }
+    public double SearchRadiusMeters { get; set; }
 
     public string SolverStatus { get; set; } = string.Empty;
     public int SolverDurationMs { get; set; }

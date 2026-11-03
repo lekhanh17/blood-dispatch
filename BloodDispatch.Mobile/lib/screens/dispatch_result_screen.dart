@@ -5,6 +5,7 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/models.dart';
 import '../providers/request_provider.dart';
+import 'donor_map_screen.dart';
 
 // =====================================================================
 // MAN HINH DE XUAT GOI - man hinh quan trong nhat cua ca do an.
@@ -137,6 +138,25 @@ class _DispatchResultScreenState extends ConsumerState<DispatchResultScreen> {
       ),
       const SizedBox(height: AppSpacing.lg),
       _SolverStats(result: result),
+
+      if (result.selected.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.lg),
+        AppButton(
+          label: 'Xem trên bản đồ',
+          icon: Icons.map_outlined,
+          variant: AppButtonVariant.secondary,
+          expand: true,
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => DonorMapScreen(
+                result: result,
+                hospitalName: widget.request.hospitalName,
+              ),
+            ),
+          ),
+        ),
+      ],
+
       const SizedBox(height: AppSpacing.xxl),
       Row(
         children: [

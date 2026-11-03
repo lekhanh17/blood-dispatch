@@ -141,7 +141,10 @@ public sealed class DispatchService
                 d.IsAvailable,
                 d.HealthEligible,
                 d.LastDonationDate,
-                Meters = d.Location.Distance(hospitalLocation)
+                Meters = d.Location.Distance(hospitalLocation),
+                // Lay nguyen doi tuong Point roi doc X / Y trong bo nho.
+                // Voi kieu geography cua SQL Server: X la KINH do, Y la VI do.
+                Point = d.Location
             })
             .ToListAsync(ct);
 
@@ -161,6 +164,13 @@ public sealed class DispatchService
             .ToDictionaryAsync(x => x.DonorId, x => x.Count, ct);
 
         var today = DateOnly.FromDateTime(now.Date);
+
+        // Toa do tra ve cho ung dung ve ban do. Giu rieng o day thay vi
+        // nhet vao DonorCandidate, vi bo giai khong can biet toa do -
+        // no chi lam viec voi khoang cach va thoi gian di chuyen.
+        var coordinates = donorRows.ToDictionary(
+            d => d.Id,
+            d => (Lat: d.Point.Y, Lng: d.Point.X));
 
         var allCandidates = donorRows
             .Where(d => !calledSet.Contains(d.Id))
@@ -202,6 +212,7 @@ public sealed class DispatchService
         DispatchResult? result = null;
         int usedLevel = 0;
         string usedText = string.Empty;
+        double usedRadius = 0;
 
         foreach (var (level, radius, sameGroupOnly, text) in Ladder)
         {
@@ -224,6 +235,7 @@ public sealed class DispatchService
             result = attempt;
             usedLevel = level;
             usedText = text;
+            usedRadius = radius;
 
             if (attempt.IsFeasible) break;
         }
@@ -340,6 +352,9 @@ public sealed class DispatchService
             EscalationText = usedText,
             CallRoundId = callRound.Id,
             RoundNumber = nextRound,
+            HospitalLatitude = hospitalLocation.Y,
+            HospitalLongitude = hospitalLocation.X,
+            SearchRadiusMeters = usedRadius,
             SolverStatus = result.SolverStatus,
             SolverDurationMs = result.SolverDurationMs,
             CandidatePoolSize = result.CandidatePoolSize,
@@ -358,6 +373,8 @@ public sealed class DispatchService
                 TravelTimeMinutes = s.Donor.TravelTimeMinutes,
                 PredictedProbability = Math.Round(s.Probability, 3),
                 Cost = Math.Round(s.Cost, 3),
+                Latitude = coordinates[s.Donor.DonorId].Lat,
+                Longitude = coordinates[s.Donor.DonorId].Lng,
                 Reason = s.Explain()
             }).ToList()
         };

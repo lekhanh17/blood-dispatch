@@ -108,6 +108,8 @@ class SelectedDonor {
   final int travelTimeMinutes;
   final double predictedProbability;
   final double cost;
+  final double latitude;
+  final double longitude;
   final String reason;
 
   const SelectedDonor({
@@ -119,6 +121,8 @@ class SelectedDonor {
     required this.travelTimeMinutes,
     required this.predictedProbability,
     required this.cost,
+    required this.latitude,
+    required this.longitude,
     required this.reason,
   });
 
@@ -131,6 +135,8 @@ class SelectedDonor {
         travelTimeMinutes: (j['travelTimeMinutes'] ?? 0) as int,
         predictedProbability: (j['predictedProbability'] as num?)?.toDouble() ?? 0,
         cost: (j['cost'] as num?)?.toDouble() ?? 0,
+        latitude: (j['latitude'] as num?)?.toDouble() ?? 0,
+        longitude: (j['longitude'] as num?)?.toDouble() ?? 0,
         reason: (j['reason'] ?? '') as String,
       );
 }
@@ -178,6 +184,10 @@ class DispatchResult {
   final int escalationLevel;
   final String escalationText;
 
+  final double hospitalLatitude;
+  final double hospitalLongitude;
+  final double searchRadiusMeters;
+
   final String solverStatus;
   final int solverDurationMs;
   final int candidatePoolSize;
@@ -198,6 +208,9 @@ class DispatchResult {
     required this.isFeasible,
     required this.escalationLevel,
     required this.escalationText,
+    required this.hospitalLatitude,
+    required this.hospitalLongitude,
+    required this.searchRadiusMeters,
     required this.solverStatus,
     required this.solverDurationMs,
     required this.candidatePoolSize,
@@ -217,6 +230,10 @@ class DispatchResult {
         isFeasible: (j['isFeasible'] ?? false) as bool,
         escalationLevel: (j['escalationLevel'] ?? 0) as int,
         escalationText: (j['escalationText'] ?? '') as String,
+        hospitalLatitude: (j['hospitalLatitude'] as num?)?.toDouble() ?? 0,
+        hospitalLongitude: (j['hospitalLongitude'] as num?)?.toDouble() ?? 0,
+        searchRadiusMeters:
+            (j['searchRadiusMeters'] as num?)?.toDouble() ?? 0,
         solverStatus: (j['solverStatus'] ?? '') as String,
         solverDurationMs: (j['solverDurationMs'] ?? 0) as int,
         candidatePoolSize: (j['candidatePoolSize'] ?? 0) as int,

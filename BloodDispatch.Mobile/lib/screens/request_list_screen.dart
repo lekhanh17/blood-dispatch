@@ -4,16 +4,19 @@ import 'package:intl/intl.dart';
 
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
+import '../models/account.dart';
 import '../models/models.dart';
+import '../providers/account_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/request_provider.dart';
 import 'create_request_screen.dart';
 import 'dispatch_result_screen.dart';
+import 'profile_screen.dart';
 
 // =====================================================================
 // MAN HINH CHINH CUA DIEU PHOI VIEN
 //
-// Thanh dieu huong trang voi logo do ben trai, nut tron ben phai.
+// Thanh dieu huong trang voi logo do ben trai, anh dai dien ben phai.
 // Tieu de lon 28px gian chu am. Moi yeu cau la mot the kem bo goc 16,
 // khong vien, khong bong, cach nhau 8px.
 // Mau do chi xuat hien o logo va nut "Tao yeu cau".
@@ -34,7 +37,7 @@ class RequestListScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<List<BloodRequestModel>> requests =
         ref.watch(openRequestsProvider);
-    final String? hospitalName = ref.watch(authProvider).user?.hospitalName;
+    final AsyncValue<Account> account = ref.watch(accountProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -54,10 +57,28 @@ class RequestListScreen extends ConsumerWidget {
             onPressed: () => ref.invalidate(openRequestsProvider),
           ),
           const SizedBox(width: AppSpacing.sm),
-          CircleIconButton(
-            icon: Icons.logout,
-            tooltip: 'Đăng xuất',
-            onPressed: () => ref.read(authProvider.notifier).logout(),
+
+          // Anh dai dien thay cho nut dang xuat. Bam vao mo ho so,
+          // trong do co ca doi mat khau lan dang xuat.
+          GestureDetector(
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(
+                  builder: (_) => const ProfileScreen(),
+                ))
+                .then((_) => ref.invalidate(accountProvider)),
+            child: account.maybeWhen(
+              data: (Account a) => AccountAvatar(account: a, size: 36),
+              orElse: () => Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  color: AppColors.surfaceCard,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.person_outline,
+                    size: 18, color: AppColors.mute),
+              ),
+            ),
           ),
           const SizedBox(width: AppSpacing.lg),
         ],
@@ -101,26 +122,29 @@ class RequestListScreen extends ConsumerWidget {
               Row(
                 children: [
                   Expanded(
-                    child: hospitalName == null
-                        ? const SizedBox.shrink()
-                        : Row(
-                            children: [
-                              const Icon(
-                                Icons.local_hospital_outlined,
-                                size: 16,
-                                color: AppColors.mute,
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Flexible(
-                                child: Text(
-                                  hospitalName,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppText.bodySm
-                                      .copyWith(color: AppColors.mute),
+                    child: account.maybeWhen(
+                      data: (Account a) => a.hospitalName == null
+                          ? const SizedBox.shrink()
+                          : Row(
+                              children: [
+                                const Icon(
+                                  Icons.local_hospital_outlined,
+                                  size: 16,
+                                  color: AppColors.mute,
                                 ),
-                              ),
-                            ],
-                          ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Flexible(
+                                  child: Text(
+                                    a.hospitalName!,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppText.bodySm
+                                        .copyWith(color: AppColors.mute),
+                                  ),
+                                ),
+                              ],
+                            ),
+                      orElse: () => const SizedBox.shrink(),
+                    ),
                   ),
                   Pill(
                     text: '${list.length} yêu cầu',

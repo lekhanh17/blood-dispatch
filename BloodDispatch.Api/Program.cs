@@ -135,6 +135,9 @@ var app = builder.Build();
 // Tao ba vai tro neu chua co. Chay mot lan moi khi khoi dong.
 await SeedRolesAsync(app.Services);
 
+// Tao san thu muc chua anh dai dien de lan tai len dau tien khong loi.
+EnsureAvatarFolder(app.Environment);
+
 // ---------------------------------------------------------------------
 // PHAN 3 - DUONG ONG XU LY REQUEST
 // Thu tu cac dong o day co y nghia, khong duoc dao lung tung.
@@ -151,6 +154,11 @@ if (app.Environment.IsDevelopment())
 // se lam moi loi goi tu dien thoai that bai voi ma 307.
 if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
+
+// Tra ve tep tinh trong wwwroot - anh dai dien nam o day.
+// Phai dat TRUOC UseAuthentication: anh dai dien duoc xem tu do, neu bat
+// nguoc lai thi the <Image> trong ung dung se khong kem duoc token.
+app.UseStaticFiles();
 
 // UseAuthentication PHAI nam tren UseAuthorization:
 // xac dinh ban la ai truoc, roi moi xet ban duoc lam gi.
@@ -171,4 +179,13 @@ static async Task SeedRolesAsync(IServiceProvider services)
     foreach (var name in new[] { "Donor", "Dispatcher", "Admin" })
         if (!await roles.RoleExistsAsync(name))
             await roles.CreateAsync(new IdentityRole<Guid>(name));
+}
+
+static void EnsureAvatarFolder(IWebHostEnvironment env)
+{
+    var webRoot = string.IsNullOrEmpty(env.WebRootPath)
+        ? Path.Combine(env.ContentRootPath, "wwwroot")
+        : env.WebRootPath;
+
+    Directory.CreateDirectory(Path.Combine(webRoot, "avatars"));
 }

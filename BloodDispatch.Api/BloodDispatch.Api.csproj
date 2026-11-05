@@ -21,4 +21,8 @@
     <ProjectReference Include="..\BloodDispatch.Optimization\BloodDispatch.Optimization.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="wwwroot\" />
+  </ItemGroup>
+
 </Project>

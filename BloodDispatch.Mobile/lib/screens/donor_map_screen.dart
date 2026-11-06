@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/models.dart';
+import '../core/app_config.dart';
 
 // =====================================================================
 // BAN DO NGUOI HIEN
@@ -71,9 +72,9 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'vn.blooddispatch.app',
-                maxNativeZoom: 19,
+                urlTemplate: '${AppConfig.serverOrigin}/tiles/{z}/{x}/{y}.png',
+  userAgentPackageName: 'vn.blooddispatch.app',
+  maxNativeZoom: 19,
               ),
 
               // Vong ban kinh tim kiem cua bac leo thang

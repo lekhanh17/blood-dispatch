@@ -7,19 +7,17 @@ import '../core/widgets.dart';
 import '../models/account.dart';
 import '../models/models.dart';
 import '../providers/account_provider.dart';
-import '../providers/auth_provider.dart';
+import '../providers/detail_provider.dart';
 import '../providers/request_provider.dart';
 import 'create_request_screen.dart';
-import 'dispatch_result_screen.dart';
 import 'profile_screen.dart';
+import 'request_detail_screen.dart';
 
 // =====================================================================
 // MAN HINH CHINH CUA DIEU PHOI VIEN
 //
-// Thanh dieu huong trang voi logo do ben trai, anh dai dien ben phai.
-// Tieu de lon 28px gian chu am. Moi yeu cau la mot the kem bo goc 16,
-// khong vien, khong bong, cach nhau 8px.
-// Mau do chi xuat hien o logo va nut "Tao yeu cau".
+// Bam vao mot the se mo man hinh Chi tiet yeu cau - noi theo doi tien do
+// va xem ban ghi quyet dinh. Tu do moi bam chay thuat toan.
 // =====================================================================
 
 class RequestListScreen extends ConsumerWidget {
@@ -57,9 +55,6 @@ class RequestListScreen extends ConsumerWidget {
             onPressed: () => ref.invalidate(openRequestsProvider),
           ),
           const SizedBox(width: AppSpacing.sm),
-
-          // Anh dai dien thay cho nut dang xuat. Bam vao mo ho so,
-          // trong do co ca doi mat khau lan dang xuat.
           GestureDetector(
             onTap: () => Navigator.of(context)
                 .push(MaterialPageRoute<void>(
@@ -185,7 +180,7 @@ class _RequestCard extends ConsumerWidget {
     final bool urgentTime = request.minutesRemaining < 60;
 
     return Pressable(
-      onTap: () => _openDispatch(context, ref),
+      onTap: () => _openDetail(context, ref),
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,11 +259,14 @@ class _RequestCard extends ConsumerWidget {
     );
   }
 
-  void _openDispatch(BuildContext context, WidgetRef ref) {
+  void _openDetail(BuildContext context, WidgetRef ref) {
     Navigator.of(context)
         .push(MaterialPageRoute<void>(
-          builder: (_) => DispatchResultScreen(request: request),
+          builder: (_) => RequestDetailScreen(requestId: request.id),
         ))
-        .then((_) => ref.invalidate(openRequestsProvider));
+        .then((_) {
+      ref.invalidate(openRequestsProvider);
+      ref.invalidate(requestDetailProvider(request.id));
+    });
   }
 }

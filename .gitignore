@@ -364,3 +364,5 @@ FodyWeavers.xsd
 # Giu lai manifest nguon cua Flutter - quy tac [Dd]ebug/ o tren loai nham
 !BloodDispatch.Mobile/android/app/src/debug/
 !BloodDispatch.Mobile/android/app/src/profile/
+BloodDispatch.Api/tile-cache/
+BloodDispatch.Api/wwwroot/avatars/

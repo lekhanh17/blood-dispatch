@@ -1,0 +1,72 @@
+﻿namespace BloodDispatch.Api.Dtos;
+
+// =====================================================================
+// DTO cua man hinh Chi tiet yeu cau.
+//
+// Gop hai thu vao mot loi goi: tien do thu mau, va ban ghi quyet dinh
+// cua tung dot goi. Bon thanh phan chi phi duoc lay tu DecisionLogs roi
+// ghep vao tung loi goi, nen ung dung khong phai tu doc JSON.
+// =====================================================================
+
+public sealed class RequestDetailDto
+{
+    public BloodRequestDto Request { get; set; } = new();
+
+    public int PendingCount { get; set; }
+    public int AcceptedCount { get; set; }
+    public int DeclinedCount { get; set; }
+    public int ExpiredCount { get; set; }
+
+    public List<CallRoundDto> Rounds { get; set; } = new();
+}
+
+public sealed class CallRoundDto
+{
+    public Guid Id { get; set; }
+    public int RoundNumber { get; set; }
+    public int EscalationLevel { get; set; }
+    public string EscalationText { get; set; } = string.Empty;
+
+    public int CandidateCount { get; set; }
+    public int SolverDurationMs { get; set; }
+    public string SolverStatus { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public double ExpectedUnits { get; set; }
+    public double RequiredExpectedUnits { get; set; }
+    public double TotalCost { get; set; }
+
+    public int AcceptedCount { get; set; }
+    public List<CallDto> Calls { get; set; } = new();
+}
+
+public sealed class CallDto
+{
+    public Guid Id { get; set; }
+    public Guid DonorId { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
+    public string BloodGroupText { get; set; } = string.Empty;
+
+    /// <summary>Pending / Accepted / Declined / Expired / Snoozed.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    public DateTimeOffset SentAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RespondedAt { get; set; }
+
+    public double DistanceKm { get; set; }
+    public int TravelTimeMinutes { get; set; }
+    public double PredictedProbability { get; set; }
+
+    /// <summary>Tong chi phi lam phien cua nguoi nay.</summary>
+    public double Cost { get; set; }
+
+    // Bon thanh phan cua ham chi phi, lay tu ban ghi quyet dinh.
+    public double FatigueTerm { get; set; }
+    public double RarityTerm { get; set; }
+    public double DistanceTerm { get; set; }
+    public double AvailabilityTerm { get; set; }
+
+    /// <summary>Cau giai thich do bo cham diem sinh ra luc dieu phoi.</summary>
+    public string? Reason { get; set; }
+}

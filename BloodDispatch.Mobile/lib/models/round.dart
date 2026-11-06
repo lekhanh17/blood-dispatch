@@ -1,0 +1,180 @@
+import 'models.dart';
+
+// =====================================================================
+// Lich su cac dot goi cua mot yeu cau mau.
+//
+// Bon thanh phan chi phi da duoc may chu ghep san vao tung loi goi tu
+// bang DecisionLogs, nen phia ung dung khong phai tu doc JSON.
+// =====================================================================
+
+class CallItem {
+  final String id;
+  final String donorId;
+  final String displayName;
+  final String bloodGroupText;
+
+  /// Pending / Accepted / Declined / Expired / Snoozed
+  final String status;
+
+  final DateTime sentAt;
+  final DateTime expiresAt;
+  final DateTime? respondedAt;
+
+  final double distanceKm;
+  final int travelTimeMinutes;
+  final double predictedProbability;
+
+  final double cost;
+  final double fatigueTerm;
+  final double rarityTerm;
+  final double distanceTerm;
+  final double availabilityTerm;
+
+  final String? reason;
+
+  const CallItem({
+    required this.id,
+    required this.donorId,
+    required this.displayName,
+    required this.bloodGroupText,
+    required this.status,
+    required this.sentAt,
+    required this.expiresAt,
+    required this.respondedAt,
+    required this.distanceKm,
+    required this.travelTimeMinutes,
+    required this.predictedProbability,
+    required this.cost,
+    required this.fatigueTerm,
+    required this.rarityTerm,
+    required this.distanceTerm,
+    required this.availabilityTerm,
+    required this.reason,
+  });
+
+  String get statusLabel => switch (status) {
+        'Accepted' => 'Đồng ý',
+        'Declined' => 'Từ chối',
+        'Expired' => 'Hết hạn',
+        'Snoozed' => 'Để sau',
+        _ => 'Đang chờ',
+      };
+
+  /// Tong bon thanh phan, khong tinh chi phi nen bang 1 cua moi nguoi.
+  double get extraCost =>
+      fatigueTerm + rarityTerm + distanceTerm + availabilityTerm;
+
+  factory CallItem.fromJson(Map<String, dynamic> j) => CallItem(
+        id: j['id'] as String,
+        donorId: j['donorId'] as String,
+        displayName: (j['displayName'] ?? '') as String,
+        bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        status: (j['status'] ?? 'Pending') as String,
+        sentAt: DateTime.parse(j['sentAt'] as String),
+        expiresAt: DateTime.parse(j['expiresAt'] as String),
+        respondedAt: j['respondedAt'] == null
+            ? null
+            : DateTime.tryParse(j['respondedAt'] as String),
+        distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
+        travelTimeMinutes: (j['travelTimeMinutes'] ?? 0) as int,
+        predictedProbability:
+            (j['predictedProbability'] as num?)?.toDouble() ?? 0,
+        cost: (j['cost'] as num?)?.toDouble() ?? 0,
+        fatigueTerm: (j['fatigueTerm'] as num?)?.toDouble() ?? 0,
+        rarityTerm: (j['rarityTerm'] as num?)?.toDouble() ?? 0,
+        distanceTerm: (j['distanceTerm'] as num?)?.toDouble() ?? 0,
+        availabilityTerm: (j['availabilityTerm'] as num?)?.toDouble() ?? 0,
+        reason: j['reason'] as String?,
+      );
+}
+
+// ---------------------------------------------------------------------
+class CallRoundItem {
+  final String id;
+  final int roundNumber;
+  final int escalationLevel;
+  final String escalationText;
+
+  final int candidateCount;
+  final int solverDurationMs;
+  final String solverStatus;
+  final DateTime createdAt;
+
+  final double expectedUnits;
+  final double requiredExpectedUnits;
+  final double totalCost;
+
+  final int acceptedCount;
+  final List<CallItem> calls;
+
+  const CallRoundItem({
+    required this.id,
+    required this.roundNumber,
+    required this.escalationLevel,
+    required this.escalationText,
+    required this.candidateCount,
+    required this.solverDurationMs,
+    required this.solverStatus,
+    required this.createdAt,
+    required this.expectedUnits,
+    required this.requiredExpectedUnits,
+    required this.totalCost,
+    required this.acceptedCount,
+    required this.calls,
+  });
+
+  factory CallRoundItem.fromJson(Map<String, dynamic> j) => CallRoundItem(
+        id: j['id'] as String,
+        roundNumber: (j['roundNumber'] ?? 0) as int,
+        escalationLevel: (j['escalationLevel'] ?? 0) as int,
+        escalationText: (j['escalationText'] ?? '') as String,
+        candidateCount: (j['candidateCount'] ?? 0) as int,
+        solverDurationMs: (j['solverDurationMs'] ?? 0) as int,
+        solverStatus: (j['solverStatus'] ?? '') as String,
+        createdAt: DateTime.parse(j['createdAt'] as String),
+        expectedUnits: (j['expectedUnits'] as num?)?.toDouble() ?? 0,
+        requiredExpectedUnits:
+            (j['requiredExpectedUnits'] as num?)?.toDouble() ?? 0,
+        totalCost: (j['totalCost'] as num?)?.toDouble() ?? 0,
+        acceptedCount: (j['acceptedCount'] ?? 0) as int,
+        calls: ((j['calls'] ?? []) as List)
+            .map((e) => CallItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+// ---------------------------------------------------------------------
+class RequestDetail {
+  final BloodRequestModel request;
+
+  final int pendingCount;
+  final int acceptedCount;
+  final int declinedCount;
+  final int expiredCount;
+
+  final List<CallRoundItem> rounds;
+
+  const RequestDetail({
+    required this.request,
+    required this.pendingCount,
+    required this.acceptedCount,
+    required this.declinedCount,
+    required this.expiredCount,
+    required this.rounds,
+  });
+
+  int get totalCalls =>
+      pendingCount + acceptedCount + declinedCount + expiredCount;
+
+  factory RequestDetail.fromJson(Map<String, dynamic> j) => RequestDetail(
+        request:
+            BloodRequestModel.fromJson(j['request'] as Map<String, dynamic>),
+        pendingCount: (j['pendingCount'] ?? 0) as int,
+        acceptedCount: (j['acceptedCount'] ?? 0) as int,
+        declinedCount: (j['declinedCount'] ?? 0) as int,
+        expiredCount: (j['expiredCount'] ?? 0) as int,
+        rounds: ((j['rounds'] ?? []) as List)
+            .map((e) => CallRoundItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}

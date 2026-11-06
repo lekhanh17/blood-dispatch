@@ -82,6 +82,20 @@ builder.Services.AddScoped<TokenService>();
 // builder.Services.AddScoped<INotificationSender, FirebaseNotificationSender>();
 builder.Services.AddScoped<INotificationSender, ConsoleNotificationSender>();
 
+// May khach HTTP de backend tai anh nen ban do thay cho ung dung.
+// OpenStreetMap yeu cau User-Agent ghi ro ung dung nao dang goi,
+// thieu thi bi tu choi voi ma 403.
+builder.Services.AddHttpClient("osm", c =>
+{
+    c.BaseAddress = new Uri("https://tile.openstreetmap.org/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("BloodDispatch/1.0 (do an sinh vien)");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
+// Tac vu nen: mot phut mot lan, chuyen yeu cau qua han sang Failed va
+// loi goi het thoi han phan hoi sang Expired.
+builder.Services.AddHostedService<ExpiryCleanupService>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(o =>
     {

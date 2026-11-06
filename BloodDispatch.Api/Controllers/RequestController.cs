@@ -1,4 +1,5 @@
 ﻿using System.Security.Claims;
+using System.Text.Json;
 using BloodDispatch.Api.Dtos;
 using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Entities;
@@ -18,10 +19,6 @@ namespace BloodDispatch.Api.Controllers;
 //   Tang 1 - vai tro : chi Dispatcher va Admin vao duoc controller nay.
 //   Tang 2 - pham vi : Dispatcher chi thao tac tren benh vien minh truc
 //                      thuoc. Admin khong bi gioi han.
-//
-// Vi sao can tang 2? Chi kiem vai tro thi dieu phoi vien Cho Ray co the
-// tao va dieu phoi yeu cau mau cho Quan y 175 - lam phien nguoi hien cua
-// benh vien khac va lam sai lech ton kho cua ho.
 // =====================================================================
 
 [ApiController]
@@ -140,13 +137,18 @@ public sealed class RequestsController : ControllerBase
         }
     }
 
-    /// <summary>Lich su cac dot goi cua mot yeu cau, kem ban ghi quyet dinh.</summary>
-    [HttpGet("{id:guid}/rounds")]
-    public async Task<ActionResult<object>> GetRounds(Guid id, CancellationToken ct)
+    /// <summary>
+    /// Chi tiet day du: tien do thu mau, lich su cac dot goi, trang thai
+    /// tung loi goi, va bon thanh phan chi phi lay tu ban ghi quyet dinh.
+    /// </summary>
+    [HttpGet("{id:guid}/detail")]
+    public async Task<ActionResult<RequestDetailDto>> GetDetail(Guid id, CancellationToken ct)
     {
         if (!await CanAccessAsync(id, ct)) return NotFoundRequest(id);
 
-        var rounds = await _db.CallRounds
+        var summary = await _dispatch.GetRequestAsync(id, ct);
+
+        var rows = await _db.CallRounds
             .Where(r => r.BloodRequestId == id)
             .OrderBy(r => r.RoundNumber)
             .Select(r => new
@@ -157,14 +159,174 @@ public sealed class RequestsController : ControllerBase
                 r.CandidateCount,
                 r.SolverDurationMs,
                 r.CreatedAt,
-                CallCount = r.Calls.Count,
-                AcceptedCount = r.Calls.Count(c => c.ResponseStatus == CallResponseStatus.Accepted),
-                DecisionPayload = r.DecisionLog != null ? r.DecisionLog.PayloadJson : null
+                Payload = r.DecisionLog != null ? r.DecisionLog.PayloadJson : null,
+                Calls = r.Calls
+                    .OrderByDescending(c => c.PredictedProbability)
+                    .Select(c => new
+                    {
+                        c.Id,
+                        c.DonorId,
+                        c.SentAt,
+                        c.ExpiresAt,
+                        c.RespondedAt,
+                        c.ResponseStatus,
+                        c.DistanceMeters,
+                        c.TravelTimeMinutes,
+                        c.PredictedProbability,
+                        c.Score,
+                        Group = c.Donor.BloodGroup,
+                        Rh = c.Donor.RhFactor
+                    })
+                    .ToList()
             })
             .ToListAsync(ct);
 
-        return Ok(rounds);
+        var rounds = new List<CallRoundDto>(rows.Count);
+
+        foreach (var r in rows)
+        {
+            var decision = DecisionPayload.Parse(r.Payload);
+
+            rounds.Add(new CallRoundDto
+            {
+                Id = r.Id,
+                RoundNumber = r.RoundNumber,
+                EscalationLevel = r.EscalationLevel,
+                EscalationText = decision.EscalationText,
+                CandidateCount = r.CandidateCount,
+                SolverDurationMs = r.SolverDurationMs,
+                SolverStatus = decision.SolverStatus,
+                CreatedAt = r.CreatedAt,
+                ExpectedUnits = decision.ExpectedUnits,
+                RequiredExpectedUnits = decision.RequiredExpectedUnits,
+                TotalCost = decision.TotalCost,
+                AcceptedCount =
+                    r.Calls.Count(c => c.ResponseStatus == CallResponseStatus.Accepted),
+                Calls = r.Calls.Select(c =>
+                {
+                    var parts = decision.Terms.GetValueOrDefault(c.DonorId);
+
+                    return new CallDto
+                    {
+                        Id = c.Id,
+                        DonorId = c.DonorId,
+                        DisplayName = MaskName(c.DonorId),
+                        BloodGroupText =
+                            c.Group + (c.Rh == RhFactor.Positive ? "+" : "-"),
+                        Status = c.ResponseStatus.ToString(),
+                        SentAt = c.SentAt,
+                        ExpiresAt = c.ExpiresAt,
+                        RespondedAt = c.RespondedAt,
+                        DistanceKm = Math.Round(c.DistanceMeters / 1000.0, 2),
+                        TravelTimeMinutes = c.TravelTimeMinutes,
+                        PredictedProbability = (double)c.PredictedProbability,
+                        Cost = (double)c.Score,
+                        FatigueTerm = parts?.Fatigue ?? 0,
+                        RarityTerm = parts?.Rarity ?? 0,
+                        DistanceTerm = parts?.Distance ?? 0,
+                        AvailabilityTerm = parts?.Availability ?? 0,
+                        Reason = parts?.Explain
+                    };
+                }).ToList()
+            });
+        }
+
+        var allCalls = rows.SelectMany(r => r.Calls).ToList();
+
+        return Ok(new RequestDetailDto
+        {
+            Request = summary,
+            PendingCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Pending),
+            AcceptedCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Accepted),
+            DeclinedCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Declined),
+            ExpiredCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Expired),
+            Rounds = rounds
+        });
     }
+
+    // =================================================================
+    // Doc ban ghi quyet dinh
+    // =================================================================
+
+    private sealed record CostParts(
+        double Fatigue, double Rarity, double Distance,
+        double Availability, string? Explain);
+
+    private sealed class DecisionPayload
+    {
+        public string SolverStatus { get; init; } = string.Empty;
+        public string EscalationText { get; init; } = string.Empty;
+        public double ExpectedUnits { get; init; }
+        public double RequiredExpectedUnits { get; init; }
+        public double TotalCost { get; init; }
+        public Dictionary<Guid, CostParts> Terms { get; init; } = new();
+
+        /// <summary>
+        /// Doc JSON do DispatchService ghi luc dieu phoi. Khong nem ngoai le:
+        /// ban ghi hong hoac thieu thi tra ve ban rong, man hinh van hien
+        /// duoc phan con lai thay vi chet ca trang.
+        /// </summary>
+        public static DecisionPayload Parse(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return new DecisionPayload();
+
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                var terms = new Dictionary<Guid, CostParts>();
+
+                if (root.TryGetProperty("selected", out var selected)
+                    && selected.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in selected.EnumerateArray())
+                    {
+                        if (!item.TryGetProperty("donorId", out var idEl)) continue;
+                        if (!Guid.TryParse(idEl.GetString(), out var donorId)) continue;
+
+                        terms[donorId] = new CostParts(
+                            Num(item, "fatigueTerm"),
+                            Num(item, "rarityTerm"),
+                            Num(item, "distanceTerm"),
+                            Num(item, "availabilityTerm"),
+                            Str(item, "explain"));
+                    }
+                }
+
+                return new DecisionPayload
+                {
+                    SolverStatus = Str(root, "solverStatus") ?? string.Empty,
+                    EscalationText = Str(root, "escalationText") ?? string.Empty,
+                    ExpectedUnits = Num(root, "expectedUnits"),
+                    RequiredExpectedUnits = Num(root, "requiredExpectedUnits"),
+                    TotalCost = Num(root, "totalCost"),
+                    Terms = terms
+                };
+            }
+            catch (JsonException)
+            {
+                return new DecisionPayload();
+            }
+        }
+
+        private static double Num(JsonElement e, string name)
+            => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetDouble()
+                : 0;
+
+        private static string? Str(JsonElement e, string name)
+            => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+                ? v.GetString()
+                : null;
+    }
+
+    private static string MaskName(Guid donorId)
+        => "ND-" + donorId.ToString()[..8].ToUpperInvariant();
 
     // =================================================================
     // Kiem tra pham vi
@@ -194,8 +356,7 @@ public sealed class RequestsController : ControllerBase
     /// <summary>
     /// Yeu cau cua benh vien khac tra ve 404 chu khong phai 403.
     /// Noi "anh khong co quyen xem cai nay" la da xac nhan no ton tai -
-    /// ke xau do duoc benh vien nao dang co ca kho mau. Cung nguyen tac
-    /// voi loi goi khong phai cua minh ben CallsController.
+    /// ke xau do duoc benh vien nao dang co ca kho mau.
     /// </summary>
     private ActionResult NotFoundRequest(Guid id)
         => NotFound(new { message = $"Khong tim thay yeu cau {id}" });

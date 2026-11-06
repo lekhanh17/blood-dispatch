@@ -16,6 +16,14 @@ public class ApplicationUser : IdentityUser<Guid>
     /// Dieu phoi vien chi thao tac duoc tren yeu cau mau cua benh vien nay.
     /// </summary>
     public Guid? HospitalId { get; set; }
+
+    /// <summary>
+    /// Duong dan tuong doi toi anh dai dien, vi du "/avatars/abc123.jpg".
+    /// Luu DUONG DAN chu khong luu anh trong co so du lieu: anh nam o thu
+    /// muc wwwroot va duoc tra ve nhu tep tinh. Nhet anh vao bang se lam
+    /// moi truy van nguoi dung keo theo vai tram KB vo ich.
+    /// </summary>
+    public string? AvatarUrl { get; set; }
 }
 
 public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
@@ -39,6 +47,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         b.Entity<ApplicationUser>(e =>
         {
             e.Property(u => u.FullName).HasMaxLength(150);
+            e.Property(u => u.AvatarUrl).HasMaxLength(300);
 
             // Khoa ngoai co the NULL. Restrict de khong the xoa benh vien
             // khi van con dieu phoi vien truc thuoc.

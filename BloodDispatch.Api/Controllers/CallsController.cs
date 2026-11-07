@@ -10,11 +10,11 @@ using Microsoft.EntityFrameworkCore;
 namespace BloodDispatch.Api.Controllers;
 
 // =====================================================================
-// Endpoint cho phia NGUOI HIEN: xem loi goi dang cho va phan hoi.
+// Endpoint cho phia NGUOI HIEN: xem loi goi dang cho, lich su, phan hoi.
 //
-// Da bo tham so donorId tren duong dan. Danh tinh lay tu token.
-// Truoc day /api/calls/pending/{donorId} cho phep bat ky ai xem loi goi
-// cua bat ky ai chi can biet ma - lo hong IDOR.
+// Danh tinh luon lay tu token, khong nhan donorId qua duong dan URL -
+// neu khong, ai cung xem duoc loi goi cua nguoi khac chi can biet ma
+// (lo hong IDOR).
 // =====================================================================
 
 [ApiController]
@@ -32,7 +32,12 @@ public sealed class CallsController : ControllerBase
     }
 
     // -----------------------------------------------------------------
-    /// <summary>Cac loi goi dang cho phan hoi cua chinh nguoi dang dang nhap.</summary>
+    /// <summary>
+    /// Loi goi dang cho phan hoi cua chinh nguoi dang dang nhap.
+    /// Chi lay loi goi con han VA yeu cau mau con mo: yeu cau da du mau
+    /// thi khong hien nua, tranh nguoi hien dong y roi den noi moi biet
+    /// benh vien khong can.
+    /// </summary>
     [HttpGet("pending")]
     public async Task<ActionResult<object>> GetPending(CancellationToken ct)
     {
@@ -45,22 +50,25 @@ public sealed class CallsController : ControllerBase
         var calls = await _db.Calls
             .Where(c => c.DonorId == donorId
                      && c.ResponseStatus == CallResponseStatus.Pending
-                     && c.ExpiresAt > now)
+                     && c.ExpiresAt > now
+                     && c.CallRound.BloodRequest.Status == RequestStatus.Open)
             .OrderBy(c => c.ExpiresAt)
             .Select(c => new
             {
                 c.Id,
+                RequestId = c.CallRound.BloodRequestId,
                 HospitalName = c.CallRound.BloodRequest.Hospital.Name,
                 HospitalAddress = c.CallRound.BloodRequest.Hospital.AddressText,
                 HospitalPhone = c.CallRound.BloodRequest.Hospital.Phone,
-                BloodGroup = c.CallRound.BloodRequest.BloodGroup.ToString(),
-                Rh = c.CallRound.BloodRequest.RhFactor.ToString(),
-                Priority = c.CallRound.BloodRequest.Priority.ToString(),
+                BloodGroup = c.CallRound.BloodRequest.BloodGroup,
+                RhFactor = c.CallRound.BloodRequest.RhFactor,
+                Priority = c.CallRound.BloodRequest.Priority,
                 Deadline = c.CallRound.BloodRequest.Deadline,
                 UnitsStillNeeded = c.CallRound.BloodRequest.UnitsNeeded
                                  - c.CallRound.BloodRequest.UnitsFulfilled,
                 DistanceKm = c.DistanceMeters / 1000.0,
                 c.TravelTimeMinutes,
+                c.SentAt,
                 c.ExpiresAt
             })
             .ToListAsync(ct);
@@ -85,9 +93,12 @@ public sealed class CallsController : ControllerBase
             {
                 c.Id,
                 HospitalName = c.CallRound.BloodRequest.Hospital.Name,
+                BloodGroup = c.CallRound.BloodRequest.BloodGroup,
+                RhFactor = c.CallRound.BloodRequest.RhFactor,
                 c.SentAt,
                 c.RespondedAt,
-                Status = c.ResponseStatus.ToString(),
+                Status = c.ResponseStatus,
+                RequestStatus = c.CallRound.BloodRequest.Status,
                 DistanceKm = c.DistanceMeters / 1000.0
             })
             .ToListAsync(ct);

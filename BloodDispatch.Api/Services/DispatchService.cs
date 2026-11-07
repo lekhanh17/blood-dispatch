@@ -411,8 +411,22 @@ public sealed class DispatchService
 
         var request = call.CallRound.BloodRequest;
 
+        // Yeu cau da du mau hoac da dong trong luc nguoi hien con dang doc
+        // loi goi. Khong ghi nhan dong y nua - neu khong, nguoi hien den
+        // noi moi biet benh vien khong can, va UnitsFulfilled vuot qua
+        // UnitsNeeded.
+        if (request.Status != RequestStatus.Open)
+        {
+            call.ResponseStatus = CallResponseStatus.Expired;
+            await _db.SaveChangesAsync(ct);
+            throw new InvalidOperationException(
+                "Yeu cau nay da du mau hoac da dong. Cam on ban!");
+        }
+
         call.ResponseStatus = accept ? CallResponseStatus.Accepted : CallResponseStatus.Declined;
         call.RespondedAt = now;
+
+        bool justFulfilled = false;
 
         if (accept)
         {
@@ -436,10 +450,33 @@ public sealed class DispatchService
             {
                 request.Status = RequestStatus.Fulfilled;
                 request.ClosedAt = now;
+                justFulfilled = true;
             }
         }
 
-        await _db.SaveChangesAsync(ct);
+        // Ghi phan hoi va huy cac loi goi con lai trong MOT giao dich:
+        // ExecuteUpdateAsync chay thang xuong database, khong di qua
+        // SaveChangesAsync, nen phai boc chung giao dich de cung song cung chet.
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            await _db.SaveChangesAsync(ct);
+
+            if (justFulfilled)
+            {
+                // Du mau roi: cac loi goi khac dang cho cua cung yeu cau
+                // chuyen sang Expired, de nguoi hien khac khong bam Dong y
+                // vo ich va khong bi tinh la "khong phan hoi".
+                await _db.Calls
+                    .Where(c => c.CallRound.BloodRequestId == request.Id
+                             && c.ResponseStatus == CallResponseStatus.Pending
+                             && c.Id != call.Id)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.ResponseStatus, CallResponseStatus.Expired), ct);
+            }
+
+            await tx.CommitAsync(ct);
+        }
+
         return await GetRequestAsync(request.Id, ct);
     }
 

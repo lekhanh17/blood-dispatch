@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../core/app_config.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/models.dart';
-import '../core/app_config.dart';
 
 // =====================================================================
 // BAN DO NGUOI HIEN
@@ -14,10 +14,12 @@ import '../core/app_config.dart';
 // thang da dung, va cac diem la nhung nguoi thuat toan da chon goi.
 // Diem duoc danh so theo dung thu tu trong danh sach de doi chieu.
 //
-// Dung OpenStreetMap chu khong phai Google Maps: khong can khoa API,
-// khong can the tin dung, khong gioi han so luot xem. Doi lai la khong
-// co du lieu giao thong thoi gian thuc - chap nhan duoc vi thoi gian
-// di chuyen da duoc uoc luong o phia may chu.
+// Anh nen di qua backend (/tiles/...) chu khong goi thang OpenStreetMap:
+// thiet bi chi can noi chuyen duoc voi backend la co ban do, va anh da
+// xem duoc backend luu lai de dung ca khi mat mang.
+//
+// Thao tac: chum hai ngon, nhap dup, lan chuot de phong to. Them nut
+// +/- va nut ve benh vien cho tien thao tac tren may ao va khi trinh bay.
 // =====================================================================
 
 class DonorMapScreen extends StatefulWidget {
@@ -35,6 +37,10 @@ class DonorMapScreen extends StatefulWidget {
 }
 
 class _DonorMapScreenState extends State<DonorMapScreen> {
+  static const double _minZoom = 8;
+  static const double _maxZoom = 18;
+
+  final MapController _map = MapController();
   int? _selectedIndex;
 
   LatLng get _hospital => LatLng(
@@ -45,7 +51,7 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
   /// Chon muc phong sao cho vong ban kinh vua khit man hinh.
   /// Moi lan tang mot muc phong thi ty le thu nho mot nua, nen ban kinh
   /// gap doi thi giam di mot muc.
-  double get _zoom {
+  double get _initialZoom {
     final double km = widget.result.searchRadiusMeters / 1000;
     if (km <= 5) return 13;
     if (km <= 12) return 12;
@@ -53,6 +59,33 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
     return 10;
   }
 
+  @override
+  void dispose() {
+    _map.dispose();
+    super.dispose();
+  }
+
+  // -------------------------------------------------------------------
+  void _zoomBy(double delta) {
+    final MapCamera camera = _map.camera;
+    final double next = (camera.zoom + delta).clamp(_minZoom, _maxZoom);
+    _map.move(camera.center, next);
+  }
+
+  void _recenter() {
+    _map.move(_hospital, _initialZoom);
+    setState(() => _selectedIndex = null);
+  }
+
+  void _focusDonor(int index) {
+    final SelectedDonor d = widget.result.selected[index];
+    setState(() => _selectedIndex = index);
+
+    // Dua diem duoc chon vao giua, giu nguyen muc phong hien tai
+    _map.move(LatLng(d.latitude, d.longitude), _map.camera.zoom);
+  }
+
+  // -------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     final List<SelectedDonor> donors = widget.result.selected;
@@ -62,19 +95,20 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
       body: Stack(
         children: [
           FlutterMap(
+            mapController: _map,
             options: MapOptions(
               initialCenter: _hospital,
-              initialZoom: _zoom,
-              minZoom: 8,
-              maxZoom: 18,
+              initialZoom: _initialZoom,
+              minZoom: _minZoom,
+              maxZoom: _maxZoom,
               // Bam ra vung trong thi bo chon diem dang xem
               onTap: (_, __) => setState(() => _selectedIndex = null),
             ),
             children: [
               TileLayer(
                 urlTemplate: '${AppConfig.serverOrigin}/tiles/{z}/{x}/{y}.png',
-  userAgentPackageName: 'vn.blooddispatch.app',
-  maxNativeZoom: 19,
+                userAgentPackageName: 'vn.blooddispatch.app',
+                maxNativeZoom: 19,
               ),
 
               // Vong ban kinh tim kiem cua bac leo thang
@@ -102,7 +136,7 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
                       child: _DonorPin(
                         index: i + 1,
                         selected: _selectedIndex == i,
-                        onTap: () => setState(() => _selectedIndex = i),
+                        onTap: () => _focusDonor(i),
                       ),
                     ),
 
@@ -130,6 +164,40 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
             ),
           ),
 
+          // Nut phong to, thu nho, ve benh vien
+          Positioned(
+            top: 116,
+            right: AppSpacing.lg,
+            child: Column(
+              children: [
+                _MapButton(
+                  icon: Icons.add,
+                  tooltip: 'Phóng to',
+                  onTap: () => _zoomBy(1),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _MapButton(
+                  icon: Icons.remove,
+                  tooltip: 'Thu nhỏ',
+                  onTap: () => _zoomBy(-1),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                _MapButton(
+                  icon: Icons.my_location,
+                  tooltip: 'Về bệnh viện',
+                  onTap: _recenter,
+                ),
+              ],
+            ),
+          ),
+
+          // Ghi nguon - giay phep ODbL cua OpenStreetMap bat buoc phai co
+          const Positioned(
+            left: AppSpacing.sm,
+            bottom: AppSpacing.sm,
+            child: _Attribution(),
+          ),
+
           // The thong tin khi bam vao mot diem
           if (_selectedIndex != null)
             Positioned(
@@ -143,6 +211,64 @@ class _DonorMapScreenState extends State<DonorMapScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+/// Nut tron nen trang vien mong - noi ro tren nen ban do nhieu mau.
+class _MapButton extends StatelessWidget {
+  const _MapButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.hairline),
+        ),
+        child: Pressable(
+          onTap: onTap,
+          color: AppColors.canvas,
+          pressedColor: AppColors.surfaceCard,
+          borderRadius: AppRadius.rFull,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(child: Icon(icon, size: 22, color: AppColors.ink)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+class _Attribution extends StatelessWidget {
+  const _Attribution();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.canvas.withValues(alpha: 0.85),
+        borderRadius: AppRadius.rSm,
+      ),
+      child: Text(
+        '© OpenStreetMap contributors',
+        style: AppText.captionSm.copyWith(fontSize: 10),
       ),
     );
   }
@@ -306,8 +432,10 @@ class _DonorSheet extends StatelessWidget {
               Expanded(
                 child: Text(donor.displayName, style: AppText.bodyStrong),
               ),
-              Pill(text: donor.bloodGroupText,
-                  background: AppColors.surfaceCard),
+              Pill(
+                text: donor.bloodGroupText,
+                background: AppColors.surfaceCard,
+              ),
               const SizedBox(width: AppSpacing.xs),
               CircleIconButton(icon: Icons.close, onPressed: onClose),
             ],

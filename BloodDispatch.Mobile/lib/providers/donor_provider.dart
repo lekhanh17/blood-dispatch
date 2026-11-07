@@ -1,0 +1,99 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/api_client.dart';
+import '../models/donor.dart';
+import 'auth_provider.dart';
+
+// =====================================================================
+// DU LIEU PHIA NGUOI HIEN
+//
+// Ba provider ben duoi deu theo doi ma nguoi dung dang dang nhap: doi
+// tai khoan la tu tai lai, khong bi sot du lieu cua tai khoan truoc.
+// =====================================================================
+
+class DonorRepository {
+  Dio get _dio => ApiClient.instance.dio;
+
+  Future<DonorProfile> fetchProfile() async {
+    final res = await _dio.get('/donors/me');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được hồ sơ người hiến'));
+    }
+    return DonorProfile.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<void> setAvailability(bool isAvailable) async {
+    final res = await _dio.put('/donors/me/availability', data: {
+      'isAvailable': isAvailable,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không cập nhật được trạng thái'));
+    }
+  }
+
+  /// Doi vi tri nha va dia chi. Vi tri anh huong truc tiep den viec
+  /// thuat toan co chon minh hay khong (khoang cach, thoi gian di chuyen).
+  Future<void> updateLocation({
+    required double latitude,
+    required double longitude,
+    required String addressText,
+  }) async {
+    final res = await _dio.put('/donors/me/location', data: {
+      'latitude': latitude,
+      'longitude': longitude,
+      'addressText': addressText,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không cập nhật được địa chỉ'));
+    }
+  }
+
+  Future<List<PendingCall>> fetchPending() async {
+    final res = await _dio.get('/calls/pending');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được lời gọi'));
+    }
+    return (res.data as List)
+        .map((e) => PendingCall.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<CallHistoryEntry>> fetchHistory() async {
+    final res = await _dio.get('/calls/history');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được lịch sử'));
+    }
+    return (res.data as List)
+        .map((e) => CallHistoryEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Dong y hoac tu choi. May chu tra 409 kem thong bao neu loi goi da
+  /// het han, da tra loi roi, hoac yeu cau mau da du.
+  Future<void> respond(String callId, bool accept) async {
+    final res = await _dio.post('/calls/$callId/respond', data: {
+      'accept': accept,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không gửi được phản hồi'));
+    }
+  }
+}
+
+final donorRepositoryProvider = Provider((ref) => DonorRepository());
+
+final donorProfileProvider = FutureProvider<DonorProfile>((ref) {
+  ref.watch(authProvider.select((AuthState s) => s.user?.userId));
+  return ref.watch(donorRepositoryProvider).fetchProfile();
+});
+
+final pendingCallsProvider = FutureProvider<List<PendingCall>>((ref) {
+  ref.watch(authProvider.select((AuthState s) => s.user?.userId));
+  return ref.watch(donorRepositoryProvider).fetchPending();
+});
+
+final callHistoryProvider = FutureProvider<List<CallHistoryEntry>>((ref) {
+  ref.watch(authProvider.select((AuthState s) => s.user?.userId));
+  return ref.watch(donorRepositoryProvider).fetchHistory();
+});

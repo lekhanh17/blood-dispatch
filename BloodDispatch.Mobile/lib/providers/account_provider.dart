@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/api_client.dart';
 import '../models/account.dart';
+import 'auth_provider.dart';
 
 // =====================================================================
 // HO SO TAI KHOAN
@@ -84,6 +85,8 @@ class AccountRepository {
 
 final accountRepositoryProvider = Provider((ref) => AccountRepository());
 
+// Theo doi ma nguoi dung: doi tai khoan la tai lai, khong hien ho so cu.
 final accountProvider = FutureProvider<Account>((ref) {
+  ref.watch(authProvider.select((AuthState s) => s.user?.userId));
   return ref.watch(accountRepositoryProvider).fetchMe();
 });

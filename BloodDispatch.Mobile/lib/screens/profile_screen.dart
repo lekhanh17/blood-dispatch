@@ -10,6 +10,7 @@ import '../models/account.dart';
 import '../providers/account_provider.dart';
 import '../providers/auth_provider.dart';
 import 'change_password_screen.dart';
+import 'donor_home_screen.dart';
 
 // =====================================================================
 // HO SO TAI KHOAN
@@ -134,12 +135,33 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
             ),
+
+            // Dieu phoi vien dong thoi la nguoi hien: cho mo giao dien
+            // nguoi hien de xem va tra loi loi goi cua chinh minh.
+            if (a.isDispatcher && a.hasDonorProfile) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _ActionTile(
+                icon: Icons.bloodtype_outlined,
+                title: 'Xem với vai trò người hiến',
+                subtitle: 'Lời gọi, lịch sử hiến máu của bạn',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DonorHomeScreen(),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             _ActionTile(
               icon: Icons.logout,
               title: 'Đăng xuất',
               destructive: true,
-              onTap: () => ref.read(authProvider.notifier).logout(),
+              onTap: () {
+                // Dong het cac man hinh da mo bang push truoc khi dang
+                // xuat, neu khong man hinh nay van nam de len trang dang nhap.
+                Navigator.of(context).popUntil((Route<dynamic> r) => r.isFirst);
+                ref.read(authProvider.notifier).logout();
+              },
             ),
           ],
         ),

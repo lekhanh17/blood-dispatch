@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/design_tokens.dart';
 import 'core/theme.dart';
 import 'providers/auth_provider.dart';
+import 'screens/donor_home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/request_list_screen.dart';
 
@@ -26,12 +27,16 @@ class BloodDispatchApp extends StatelessWidget {
 }
 
 // =====================================================================
-// Cong vao: chua dang nhap thi ra man dang nhap, da dang nhap thi vao
-// thang danh sach yeu cau.
+// Cong vao: chua dang nhap thi ra man dang nhap, da dang nhap thi chia
+// theo vai tro:
+//   - Dispatcher / Admin -> danh sach yeu cau mau
+//   - chi co vai tro Donor -> man hinh nguoi hien
+// Dieu phoi vien dong thoi la nguoi hien van mo duoc giao dien nguoi
+// hien tu man Tai khoan ("Xem voi vai tro nguoi hien").
 //
-// Chua dung go_router o giai doan nay. Voi bon man hinh va dieu huong
-// tuyen tinh, Navigator la du va it diem hong hon. go_router se duoc
-// them vao khi lam thong bao day - luc do moi that su can dieu huong
+// Chua dung go_router o giai doan nay. Voi so man hinh hien tai va dieu
+// huong tuyen tinh, Navigator la du va it diem hong hon. go_router se
+// duoc them vao khi lam thong bao day - luc do moi that su can dieu huong
 // sau: bam vao thong bao phai nhay thang den mot loi goi cu the.
 // =====================================================================
 
@@ -40,12 +45,14 @@ class AuthGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AuthStatus status = ref.watch(authProvider).status;
+    final AuthState auth = ref.watch(authProvider);
 
-    return switch (status) {
+    return switch (auth.status) {
       AuthStatus.unknown => const _SplashScreen(),
       AuthStatus.signedOut => const LoginScreen(),
-      AuthStatus.signedIn => const RequestListScreen(),
+      AuthStatus.signedIn => (auth.user?.isDispatcher ?? true)
+          ? const RequestListScreen()
+          : const DonorHomeScreen(),
     };
   }
 }

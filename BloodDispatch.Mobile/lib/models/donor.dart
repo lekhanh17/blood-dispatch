@@ -1,0 +1,173 @@
+// =====================================================================
+// Du lieu phia NGUOI HIEN.
+// Backend bat JsonStringEnumConverter nen enum ve duoi dang chuoi:
+// bloodGroup "A", rhFactor "Positive", priority "Urgent".
+// =====================================================================
+
+String bloodText(String group, String rh) =>
+    '$group${rh == 'Positive' ? '+' : '-'}';
+
+DateTime? _date(Object? v) =>
+    v is String && v.isNotEmpty ? DateTime.tryParse(v) : null;
+
+// ---------------------------------------------------------------------
+class DonorProfile {
+  final String donorId;
+  final String fullName;
+  final String bloodGroupText;
+  final int age;
+  final double weightKg;
+  final String addressText;
+  final bool isAvailable;
+  final bool healthEligible;
+  final DateTime? lastDonationDate;
+  final int totalDonations;
+  final DateTime? nextEligibleDate;
+  final bool eligibleNow;
+  final int callsReceivedLast30Days;
+
+  /// Toa do nha. Co the null neu backend chua tra ve hai truong nay.
+  final double? latitude;
+  final double? longitude;
+
+  const DonorProfile({
+    required this.donorId,
+    required this.fullName,
+    required this.bloodGroupText,
+    required this.age,
+    required this.weightKg,
+    required this.addressText,
+    required this.isAvailable,
+    required this.healthEligible,
+    required this.lastDonationDate,
+    required this.totalDonations,
+    required this.nextEligibleDate,
+    required this.eligibleNow,
+    required this.callsReceivedLast30Days,
+    this.latitude,
+    this.longitude,
+  });
+
+  factory DonorProfile.fromJson(Map<String, dynamic> j) => DonorProfile(
+        donorId: j['donorId'] as String,
+        fullName: (j['fullName'] ?? '') as String,
+        bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        age: ((j['age'] ?? 0) as num).toInt(),
+        weightKg: (j['weightKg'] as num?)?.toDouble() ?? 0,
+        addressText: (j['addressText'] ?? '') as String,
+        isAvailable: (j['isAvailable'] ?? true) as bool,
+        healthEligible: (j['healthEligible'] ?? true) as bool,
+        lastDonationDate: _date(j['lastDonationDate']),
+        totalDonations: (j['totalDonations'] ?? 0) as int,
+        nextEligibleDate: _date(j['nextEligibleDate']),
+        eligibleNow: (j['eligibleNow'] ?? true) as bool,
+        callsReceivedLast30Days: (j['callsReceivedLast30Days'] ?? 0) as int,
+        latitude: (j['latitude'] as num?)?.toDouble(),
+        longitude: (j['longitude'] as num?)?.toDouble(),
+      );
+}
+
+// ---------------------------------------------------------------------
+/// Mot loi goi dang cho nguoi hien tra loi.
+class PendingCall {
+  final String id;
+  final String requestId;
+  final String hospitalName;
+  final String hospitalAddress;
+  final String? hospitalPhone;
+  final String bloodGroupText;
+  final String priority;
+  final DateTime deadline;
+  final int unitsStillNeeded;
+  final double distanceKm;
+  final int travelTimeMinutes;
+  final DateTime sentAt;
+  final DateTime expiresAt;
+
+  const PendingCall({
+    required this.id,
+    required this.requestId,
+    required this.hospitalName,
+    required this.hospitalAddress,
+    required this.hospitalPhone,
+    required this.bloodGroupText,
+    required this.priority,
+    required this.deadline,
+    required this.unitsStillNeeded,
+    required this.distanceKm,
+    required this.travelTimeMinutes,
+    required this.sentAt,
+    required this.expiresAt,
+  });
+
+  /// So phut con lai de tra loi truoc khi loi goi het han.
+  int get minutesToRespond => expiresAt.difference(DateTime.now()).inMinutes;
+
+  factory PendingCall.fromJson(Map<String, dynamic> j) => PendingCall(
+        id: j['id'] as String,
+        requestId: j['requestId'] as String,
+        hospitalName: (j['hospitalName'] ?? '') as String,
+        hospitalAddress: (j['hospitalAddress'] ?? '') as String,
+        hospitalPhone: j['hospitalPhone'] as String?,
+        bloodGroupText: bloodText(
+          (j['bloodGroup'] ?? '') as String,
+          (j['rhFactor'] ?? 'Positive') as String,
+        ),
+        priority: (j['priority'] ?? 'Normal') as String,
+        deadline: DateTime.parse(j['deadline'] as String),
+        unitsStillNeeded: (j['unitsStillNeeded'] ?? 0) as int,
+        distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
+        travelTimeMinutes: ((j['travelTimeMinutes'] ?? 0) as num).round(),
+        sentAt: DateTime.parse(j['sentAt'] as String),
+        expiresAt: DateTime.parse(j['expiresAt'] as String),
+      );
+}
+
+// ---------------------------------------------------------------------
+class CallHistoryEntry {
+  final String id;
+  final String hospitalName;
+  final String bloodGroupText;
+  final DateTime sentAt;
+  final DateTime? respondedAt;
+
+  /// Pending / Accepted / Declined / Expired / Snoozed
+  final String status;
+
+  /// Trang thai cua yeu cau mau: Open / Fulfilled / Failed / Cancelled
+  final String requestStatus;
+  final double distanceKm;
+
+  const CallHistoryEntry({
+    required this.id,
+    required this.hospitalName,
+    required this.bloodGroupText,
+    required this.sentAt,
+    required this.respondedAt,
+    required this.status,
+    required this.requestStatus,
+    required this.distanceKm,
+  });
+
+  String get statusLabel => switch (status) {
+        'Accepted' => 'Đã đồng ý',
+        'Declined' => 'Đã từ chối',
+        'Expired' => 'Hết hạn',
+        'Snoozed' => 'Để sau',
+        _ => 'Đang chờ',
+      };
+
+  factory CallHistoryEntry.fromJson(Map<String, dynamic> j) => CallHistoryEntry(
+        id: j['id'] as String,
+        hospitalName: (j['hospitalName'] ?? '') as String,
+        bloodGroupText: bloodText(
+          (j['bloodGroup'] ?? '') as String,
+          (j['rhFactor'] ?? 'Positive') as String,
+        ),
+        sentAt: DateTime.parse(j['sentAt'] as String),
+        respondedAt: _date(j['respondedAt']),
+        status: (j['status'] ?? 'Pending') as String,
+        requestStatus: (j['requestStatus'] ?? 'Open') as String,
+        distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
+      );
+}

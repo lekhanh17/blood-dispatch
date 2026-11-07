@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../providers/auth_provider.dart';
+import 'register_screen.dart';
 
 // =====================================================================
 // DANG NHAP
@@ -11,6 +12,10 @@ import '../providers/auth_provider.dart';
 // Theo mau modal-card cua he thiet ke o dang di dong: phan tren la nen
 // kem nhat voi logo, phan duoi la tam trang bo goc 32 chi o hai goc tren,
 // nut hanh dong neo o cuoi tam.
+//
+// Nut "Dang ky lam nguoi hien" mo RegisterScreen. Dang ky xong man do
+// tra ve email + mat khau, man nay dien san roi tu dang nhap - AuthGate
+// thay tai khoan chi co vai tro Donor nen dua thang vao man nguoi hien.
 // =====================================================================
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -49,6 +54,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     FocusScope.of(context).unfocus();
     await ref.read(authProvider.notifier).login(email, password);
+  }
+
+  Future<void> _openRegister() async {
+    FocusScope.of(context).unfocus();
+
+    final RegisteredCredentials? created =
+        await Navigator.of(context).push<RegisteredCredentials>(
+      MaterialPageRoute<RegisteredCredentials>(
+        builder: (_) => const RegisterScreen(),
+      ),
+    );
+
+    // Nguoi dung bam quay lai giua chung thi khong lam gi
+    if (created == null || !mounted) return;
+
+    _email.text = created.email;
+    _password.text = created.password;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đăng ký thành công. Đang đăng nhập...')),
+    );
+
+    await _submit();
   }
 
   @override
@@ -171,6 +199,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           label: 'Đăng nhập',
                           onPressed: _submit,
                           loading: auth.busy,
+                          expand: true,
+                        ),
+
+                        const SizedBox(height: AppSpacing.sm),
+                        AppButton(
+                          label: 'Đăng ký làm người hiến',
+                          variant: AppButtonVariant.secondary,
+                          onPressed: auth.busy ? null : _openRegister,
                           expand: true,
                         ),
                       ],

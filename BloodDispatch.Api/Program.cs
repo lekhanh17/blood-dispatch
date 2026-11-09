@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 using BloodDispatch.Api.Services;
 using BloodDispatch.Infrastructure.Data;
 using BloodDispatch.Optimization;
+using FirebaseAdmin;
+using Google.Apis.Auth.OAuth2;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -78,9 +80,33 @@ builder.Services.AddSingleton<DispatchSolver>();
 builder.Services.AddScoped<DispatchService>();
 builder.Services.AddScoped<TokenService>();
 
-// Tuan nay chi ghi log. Khi lam thong bao day thi doi dong duoi thanh
-// builder.Services.AddScoped<INotificationSender, FirebaseNotificationSender>();
-builder.Services.AddScoped<INotificationSender, ConsoleNotificationSender>();
+// --- Thong bao day ---
+// Doc duong dan file khoa Firebase tu appsettings.json (Firebase:CredentialPath).
+// File khoa nam NGOAI repo va khong bao gio duoc commit: no la khoa quan tri
+// toan quyen cua project Firebase.
+//   - Co file  -> gui thong bao that qua FCM
+//   - Khong co -> chi ghi log (may khac clone repo ve van chay duoc)
+var firebaseKeyPath = builder.Configuration["Firebase:CredentialPath"];
+bool pushEnabled = !string.IsNullOrWhiteSpace(firebaseKeyPath) && File.Exists(firebaseKeyPath);
+
+if (pushEnabled)
+{
+    // FirebaseApp la mot doi tuong dung chung toan ung dung, chi tao mot lan.
+    // Doc khoa qua CredentialFactory va CHI RO kieu ServiceAccountCredential:
+    // cach cu GoogleCredential.FromFile chap nhan moi loai file khoa nen da
+    // bi danh dau loi thoi vi ly do an toan.
+    FirebaseApp.Create(new AppOptions
+    {
+        Credential = CredentialFactory
+            .FromFile<ServiceAccountCredential>(firebaseKeyPath)
+            .ToGoogleCredential()
+    });
+    builder.Services.AddScoped<INotificationSender, FirebaseNotificationSender>();
+}
+else
+{
+    builder.Services.AddScoped<INotificationSender, ConsoleNotificationSender>();
+}
 
 // May khach HTTP de backend tai anh nen ban do thay cho ung dung.
 // OpenStreetMap yeu cau User-Agent ghi ro ung dung nao dang goi,
@@ -145,6 +171,15 @@ builder.Services.AddSwaggerGen(o =>
 // Sau dong nay khong dang ky dich vu duoc nua.
 // ---------------------------------------------------------------------
 var app = builder.Build();
+
+// Bao ro luc khoi dong dang dung cach gui thong bao nao, de khoi phai
+// doan khi dien thoai khong nhan duoc thong bao.
+if (pushEnabled)
+    app.Logger.LogInformation("Thong bao day: BAT (Firebase Cloud Messaging)");
+else
+    app.Logger.LogWarning(
+        "Thong bao day: TAT - khong tim thay file khoa Firebase tai '{Path}'. Chi ghi log.",
+        firebaseKeyPath ?? "(chua cau hinh Firebase:CredentialPath)");
 
 // Tao ba vai tro neu chua co. Chay mot lan moi khi khoi dong.
 await SeedRolesAsync(app.Services);

@@ -366,3 +366,5 @@ FodyWeavers.xsd
 !BloodDispatch.Mobile/android/app/src/profile/
 BloodDispatch.Api/tile-cache/
 BloodDispatch.Api/wwwroot/avatars/
+**/google-services.json
+**/firebase-admin*.json

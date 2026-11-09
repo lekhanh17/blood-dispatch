@@ -7,9 +7,13 @@ namespace BloodDispatch.Api.Services;
 // =====================================================================
 // LOP GUI THONG BAO
 //
-// Tach thanh giao dien de tuan nay chay duoc ngay ma chua can Firebase.
-// Tuan sau chi can viet FirebaseNotificationSender va doi mot dong dang ky
-// trong Program.cs, khong phai sua DispatchService.
+// Tach thanh giao dien de chay duoc ngay ca khi chua cau hinh Firebase.
+// Co hai cai dat:
+//   - FirebaseNotificationSender : day thong bao that qua FCM
+//   - ConsoleNotificationSender  : chi ghi log, dung khi chua co file khoa
+//                                  Firebase (vd. may khac clone repo ve)
+// Program.cs chon mot trong hai luc khoi dong. DispatchService chi biet
+// INotificationSender, khong phai sua gi khi doi cach gui.
 // =====================================================================
 
 public interface INotificationSender
@@ -18,8 +22,8 @@ public interface INotificationSender
 }
 
 /// <summary>
-/// Ban tam thoi: ghi ra log thay vi day thong bao that.
-/// Du de kiem thu toan bo luong dieu phoi trong tuan nay.
+/// Ban du phong: ghi ra log thay vi day thong bao that.
+/// Program.cs tu dung ban nay khi khong tim thay file khoa Firebase.
 /// </summary>
 public sealed class ConsoleNotificationSender : INotificationSender
 {

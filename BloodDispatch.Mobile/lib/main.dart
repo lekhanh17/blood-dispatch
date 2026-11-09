@@ -2,13 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/design_tokens.dart';
+import 'core/push_service.dart';
 import 'core/theme.dart';
 import 'providers/auth_provider.dart';
 import 'screens/donor_home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/request_list_screen.dart';
 
-void main() {
+Future<void> main() async {
+  // Bat buoc truoc moi lenh goi plugin (Firebase) khi main la ham async
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Khoi tao Firebase. Loi (vd. thieu google-services.json) chi tat thong
+  // bao day, app van chay binh thuong.
+  await PushService.instance.init();
+
   runApp(const ProviderScope(child: BloodDispatchApp()));
 }
 

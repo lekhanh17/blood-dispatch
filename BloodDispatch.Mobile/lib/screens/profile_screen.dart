@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../core/app_config.dart';
 import '../core/design_tokens.dart';
+import '../core/push_service.dart';
 import '../core/widgets.dart';
 import '../models/account.dart';
 import '../providers/account_provider.dart';
@@ -156,7 +157,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               icon: Icons.logout,
               title: 'Đăng xuất',
               destructive: true,
-              onTap: () {
+              onTap: () async {
+                // Huy dang ky thong bao TRUOC khi dang xuat (luc token con
+                // hieu luc), de may nay khong nhan loi goi cua tai khoan cu.
+                await PushService.instance.unregisterDevice();
+                if (!context.mounted) return;
+
                 // Dong het cac man hinh da mo bang push truoc khi dang
                 // xuat, neu khong man hinh nay van nam de len trang dang nhap.
                 Navigator.of(context).popUntil((Route<dynamic> r) => r.isFirst);

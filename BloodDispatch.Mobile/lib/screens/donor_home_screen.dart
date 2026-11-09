@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/design_tokens.dart';
+import '../core/push_service.dart';
 import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../providers/donor_provider.dart';
@@ -14,6 +18,10 @@ import 'donor_profile_tab.dart';
 //
 // Ba the duoi day: Loi goi, Lich su, Ho so. Dung IndexedStack de chuyen
 // the khong mat vi tri cuon va khong tai lai du lieu.
+//
+// Thong bao day: vao man nay la dang ky may nhan thong bao.
+//   - App dang mo, co loi goi moi -> tai lai danh sach + thanh bao "Xem"
+//   - Bam vao thong bao (app chay nen hoac dang tat) -> mo the Loi goi
 // =====================================================================
 
 class DonorHomeScreen extends ConsumerStatefulWidget {
@@ -25,6 +33,68 @@ class DonorHomeScreen extends ConsumerStatefulWidget {
 
 class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
   int _tab = 0;
+
+  StreamSubscription<RemoteMessage>? _foregroundSub;
+  StreamSubscription<RemoteMessage>? _openedSub;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final PushService push = PushService.instance;
+    push.registerDevice();
+
+    _foregroundSub = push.onForeground.listen(_onForegroundMessage);
+    _openedSub = push.onOpened.listen(_onMessageOpened);
+
+    // App duoc mo tu trang thai tat han bang cach bam thong bao
+    push.initialMessage().then((RemoteMessage? m) {
+      if (m != null && mounted) _onMessageOpened(m);
+    });
+  }
+
+  @override
+  void dispose() {
+    _foregroundSub?.cancel();
+    _openedSub?.cancel();
+    super.dispose();
+  }
+
+  bool _isCall(RemoteMessage m) => m.data['type'] == 'call';
+
+  void _onForegroundMessage(RemoteMessage m) {
+    if (!_isCall(m) || !mounted) return;
+
+    ref.invalidate(pendingCallsProvider);
+    ref.invalidate(callHistoryProvider);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(m.notification?.title ?? 'Có lời gọi hiến máu mới'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(label: 'Xem', onPressed: _goToCalls),
+      ),
+    );
+  }
+
+  void _onMessageOpened(RemoteMessage m) {
+    if (_isCall(m)) _goToCalls();
+  }
+
+  /// Dong cac man dang mo de len (vd. Tai khoan) roi chuyen ve the Loi goi.
+  /// Chi pop toi CHINH man nay, khong pop het: dieu phoi vien mo man nguoi
+  /// hien tu Tai khoan thi man nay khong phai man dau tien.
+  void _goToCalls() {
+    if (!mounted) return;
+
+    final ModalRoute<Object?>? self = ModalRoute.of(context);
+    if (self != null) {
+      Navigator.of(context).popUntil((Route<dynamic> r) => r == self);
+    }
+
+    setState(() => _tab = 0);
+    ref.invalidate(pendingCallsProvider);
+  }
 
   void _refreshAll() {
     ref.invalidate(pendingCallsProvider);

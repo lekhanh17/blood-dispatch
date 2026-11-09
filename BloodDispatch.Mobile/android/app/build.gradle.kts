@@ -1,5 +1,8 @@
 plugins {
     id("com.android.application")
+    // Doc google-services.json trong thu muc nay de ket noi project Firebase
+    // (can cho thong bao day). Phien ban khai bao trong settings.gradle.kts.
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }

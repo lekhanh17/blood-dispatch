@@ -108,6 +108,17 @@ else
     builder.Services.AddScoped<INotificationSender, ConsoleNotificationSender>();
 }
 
+// --- Gui email (ma dat lai mat khau) ---
+// Co Smtp:User va Smtp:Password -> gui that; khong co -> in ma ra log.
+// Smtp:Password dat trong User Secrets, khong dat trong appsettings.json.
+bool mailEnabled = !string.IsNullOrWhiteSpace(builder.Configuration["Smtp:User"])
+                && !string.IsNullOrWhiteSpace(builder.Configuration["Smtp:Password"]);
+
+if (mailEnabled)
+    builder.Services.AddScoped<IMailSender, SmtpMailSender>();
+else
+    builder.Services.AddScoped<IMailSender, ConsoleMailSender>();
+
 // May khach HTTP de backend tai anh nen ban do thay cho ung dung.
 // OpenStreetMap yeu cau User-Agent ghi ro ung dung nao dang goi,
 // thieu thi bi tu choi voi ma 403.
@@ -180,6 +191,11 @@ else
     app.Logger.LogWarning(
         "Thong bao day: TAT - khong tim thay file khoa Firebase tai '{Path}'. Chi ghi log.",
         firebaseKeyPath ?? "(chua cau hinh Firebase:CredentialPath)");
+
+if (mailEnabled)
+    app.Logger.LogInformation("Gui email: BAT (SMTP {Host})", builder.Configuration["Smtp:Host"] ?? "smtp.gmail.com");
+else
+    app.Logger.LogWarning("Gui email: TAT - chua cau hinh Smtp:User / Smtp:Password. Ma xac nhan se in ra log.");
 
 // Tao ba vai tro neu chua co. Chay mot lan moi khi khoi dong.
 await SeedRolesAsync(app.Services);

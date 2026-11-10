@@ -1,4 +1,5 @@
-﻿using BloodDispatch.Api.Dtos;
+﻿using System.Collections.Concurrent;
+using BloodDispatch.Api.Dtos;
 using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Infrastructure.Data;
@@ -12,7 +13,7 @@ using NetTopologySuite.Geometries;
 namespace BloodDispatch.Api.Controllers;
 
 // =====================================================================
-// DANG KY - DANG NHAP - XOAY TOKEN
+// DANG KY - DANG NHAP - XOAY TOKEN - QUEN MAT KHAU
 //
 // Identity chay o che do CHI JWT: khong cookie, khong Razor Pages,
 // vi day la backend cho ung dung di dong.
@@ -26,6 +27,8 @@ public sealed class AuthController : ControllerBase
     private readonly AppDbContext _db;
     private readonly UserManager<ApplicationUser> _users;
     private readonly TokenService _tokens;
+    private readonly IMailSender _mail;
+    private readonly ILogger<AuthController> _logger;
 
     /// <summary>
     /// SRID 4326 la he toa do WGS84 - he ma GPS va Google Maps dung.
@@ -35,12 +38,30 @@ public sealed class AuthController : ControllerBase
     private static readonly GeometryFactory Geo =
         NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
 
+    /// <summary>Muc dich cua ma 6 so - tach biet voi ma dung cho viec khac.</summary>
+    private const string ResetPurpose = "ResetPasswordCode";
+
+    /// <summary>Khoang cach toi thieu giua hai lan gui ma cho cung mot email.</summary>
+    private static readonly TimeSpan ResendCooldown = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Lan gui ma gan nhat theo email. Luu trong bo nho la du cho do an:
+    /// khoi dong lai may chu thi mat, chi anh huong gioi han gui lai.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, DateTimeOffset> LastCodeSent = new();
+
     public AuthController(
-        AppDbContext db, UserManager<ApplicationUser> users, TokenService tokens)
+        AppDbContext db,
+        UserManager<ApplicationUser> users,
+        TokenService tokens,
+        IMailSender mail,
+        ILogger<AuthController> logger)
     {
         _db = db;
         _users = users;
         _tokens = tokens;
+        _mail = mail;
+        _logger = logger;
     }
 
     // -----------------------------------------------------------------
@@ -176,6 +197,120 @@ public sealed class AuthController : ControllerBase
         return Ok(new { message = "Da dang xuat." });
     }
 
+    // =================================================================
+    // QUEN MAT KHAU
+    //
+    // Ma 6 so sinh bang EmailTokenProvider co san cua Identity (TOTP dua
+    // tren security stamp):
+    //   - Khong can bang moi, khong luu ma xuong co so du lieu
+    //   - Tu het han sau vai phut
+    //   - Doi mat khau xong security stamp doi -> ma cu vo hieu ngay
+    //
+    // Chong do ma: moi lan nhap sai tinh la mot lan dang nhap that bai
+    // (AccessFailedAsync). Sai 5 lan -> khoa 15 phut theo cau hinh Lockout
+    // trong Program.cs. 6 so co 1 trieu kha nang, 5 lan thu la vo nghia.
+    // =================================================================
+
+    /// <summary>
+    /// Buoc 1: gui ma vao email. Luon tra cung mot cau tra loi du email
+    /// co ton tai hay khong, de khong ai dung endpoint nay do duoc email
+    /// nao da dang ky.
+    /// </summary>
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(
+        [FromBody] ForgotPasswordDto dto, CancellationToken ct)
+    {
+        var generic = Ok(new
+        {
+            message = "Neu email nay da dang ky, ma xac nhan da duoc gui. Vui long kiem tra hop thu."
+        });
+
+        var email = (dto.Email ?? string.Empty).Trim();
+        if (email.Length == 0) return generic;
+
+        var user = await _users.FindByEmailAsync(email);
+        if (user is null) return generic;
+
+        // Chong spam: moi email toi da mot ma moi 60 giay
+        var key = user.Id.ToString();
+        var now = DateTimeOffset.Now;
+        if (LastCodeSent.TryGetValue(key, out var last) && now - last < ResendCooldown)
+            return generic;
+        LastCodeSent[key] = now;
+
+        var code = await _users.GenerateUserTokenAsync(
+            user, TokenOptions.DefaultEmailProvider, ResetPurpose);
+
+        var html =
+            "<div style=\"font-family:Arial,sans-serif;font-size:15px;color:#211922\">"
+          + $"<p>Xin chào {WebUtility(user.FullName)},</p>"
+          + "<p>Mã đặt lại mật khẩu BloodDispatch của bạn là:</p>"
+          + $"<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">{code}</p>"
+          + "<p>Mã có hiệu lực trong 5 phút. Nếu bạn không yêu cầu đặt lại mật khẩu, "
+          + "hãy bỏ qua email này, mật khẩu của bạn vẫn giữ nguyên.</p>"
+          + "</div>";
+
+        try
+        {
+            await _mail.SendAsync(user.Email!, "Mã đặt lại mật khẩu BloodDispatch", html, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Khong bao loi ra ngoai: neu bao "gui that bai" thi nguoi la
+            // biet duoc email nay co ton tai. Ghi log de nguoi phat trien sua.
+            _logger.LogError(e, "Khong gui duoc email dat lai mat khau toi {UserId}", user.Id);
+        }
+
+        return generic;
+    }
+
+    /// <summary>Buoc 2: nhap ma + mat khau moi.</summary>
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(
+        [FromBody] ResetPasswordDto dto, CancellationToken ct)
+    {
+        const string invalid = "Ma xac nhan khong dung hoac da het han.";
+
+        var user = await _users.FindByEmailAsync((dto.Email ?? string.Empty).Trim());
+        if (user is null)
+            return BadRequest(new { message = invalid });
+
+        if (await _users.IsLockedOutAsync(user))
+            return BadRequest(new { message = "Nhap sai qua nhieu lan. Vui long thu lai sau 15 phut." });
+
+        var code = (dto.Code ?? string.Empty).Trim();
+        bool valid = code.Length == 6 && await _users.VerifyUserTokenAsync(
+            user, TokenOptions.DefaultEmailProvider, ResetPurpose, code);
+
+        if (!valid)
+        {
+            await _users.AccessFailedAsync(user);
+            return BadRequest(new { message = invalid });
+        }
+
+        // Ma dung. Dung token dat lai noi bo cua Identity de doi mat khau:
+        // ResetPasswordAsync kiem tra quy tac mat khau va doi security stamp,
+        // nen ma 6 so vua dung cung het hieu luc luon.
+        var resetToken = await _users.GeneratePasswordResetTokenAsync(user);
+        var result = await _users.ResetPasswordAsync(user, resetToken, dto.NewPassword);
+
+        if (!result.Succeeded)
+            return BadRequest(new
+            {
+                message = "Mat khau moi khong hop le.",
+                errors = result.Errors.Select(e => e.Description)
+            });
+
+        await _users.ResetAccessFailedCountAsync(user);
+
+        // Dang xuat moi thiet bi dang dung mat khau cu
+        await _tokens.RevokeRefreshTokenAsync(user);
+
+        LastCodeSent.TryRemove(user.Id.ToString(), out _);
+
+        return Ok(new { message = "Da dat lai mat khau. Vui long dang nhap bang mat khau moi." });
+    }
+
     // -----------------------------------------------------------------
     private async Task<AuthResultDto> BuildAuthResultAsync(ApplicationUser user, Guid? donorId)
     {
@@ -201,4 +336,8 @@ public sealed class AuthController : ControllerBase
             RefreshToken = refreshToken
         };
     }
+
+    /// <summary>Ma hoa ky tu dac biet truoc khi chen ten nguoi dung vao HTML.</summary>
+    private static string WebUtility(string? s)
+        => System.Net.WebUtility.HtmlEncode(s ?? string.Empty);
 }

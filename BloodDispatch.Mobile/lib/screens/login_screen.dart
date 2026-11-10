@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../providers/auth_provider.dart';
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
 // =====================================================================
@@ -16,6 +17,9 @@ import 'register_screen.dart';
 // Nut "Dang ky lam nguoi hien" mo RegisterScreen. Dang ky xong man do
 // tra ve email + mat khau, man nay dien san roi tu dang nhap - AuthGate
 // thay tai khoan chi co vai tro Donor nen dua thang vao man nguoi hien.
+//
+// "Quen mat khau?" mo ForgotPasswordScreen. Dat lai xong man do tra ve
+// email, man nay dien san email va xoa o mat khau cu.
 // =====================================================================
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -77,6 +81,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
 
     await _submit();
+  }
+
+  Future<void> _openForgotPassword() async {
+    FocusScope.of(context).unfocus();
+
+    final String? email = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => ForgotPasswordScreen(
+          initialEmail: _email.text.trim().isEmpty ? null : _email.text.trim(),
+        ),
+      ),
+    );
+
+    if (email == null || !mounted) return;
+
+    _email.text = email;
+    _password.clear();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.'),
+      ),
+    );
   }
 
   @override
@@ -183,6 +209,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                             onPressed: () => setState(
                                 () => _hidePassword = !_hidePassword),
+                          ),
+                        ),
+
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: auth.busy ? null : _openForgotPassword,
+                            child: Text(
+                              'Quên mật khẩu?',
+                              style: AppText.bodySmStrong
+                                  .copyWith(color: AppColors.ink),
+                            ),
                           ),
                         ),
 

@@ -83,7 +83,9 @@ class _HistoryCard extends StatelessWidget {
     final DateFormat tf = DateFormat('HH:mm dd/MM/yyyy');
 
     final (Color bg, Color fg) = switch (entry.status) {
-      'Accepted' => (AppColors.successPale, AppColors.successDeep),
+      'Donated' => (AppColors.successPale, AppColors.successDeep),
+      'Accepted' => (AppColors.canvas, AppColors.successDeep),
+      'NoShow' => (AppColors.secondaryBg, AppColors.body),
       'Declined' => (AppColors.secondaryBg, AppColors.body),
       'Expired' => (AppColors.secondaryBg, AppColors.ash),
       _ => (AppColors.canvas, AppColors.mute),

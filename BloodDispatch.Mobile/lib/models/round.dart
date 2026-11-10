@@ -13,8 +13,12 @@ class CallItem {
   final String displayName;
   final String bloodGroupText;
 
-  /// Pending / Accepted / Declined / Expired / Snoozed
+  /// Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow
   final String status;
+
+  /// Ho ten, so dien thoai that - chi co khi nguoi nay da nhan loi
+  final String? contactName;
+  final String? contactPhone;
 
   final DateTime sentAt;
   final DateTime expiresAt;
@@ -38,6 +42,8 @@ class CallItem {
     required this.displayName,
     required this.bloodGroupText,
     required this.status,
+    this.contactName,
+    this.contactPhone,
     required this.sentAt,
     required this.expiresAt,
     required this.respondedAt,
@@ -53,12 +59,21 @@ class CallItem {
   });
 
   String get statusLabel => switch (status) {
-        'Accepted' => 'Đồng ý',
+        'Accepted' => 'Đang đến',
+        'Donated' => 'Đã hiến',
+        'NoShow' => 'Không đến',
         'Declined' => 'Từ chối',
         'Expired' => 'Hết hạn',
         'Snoozed' => 'Để sau',
         _ => 'Đang chờ',
       };
+
+  /// Da nhan loi, dang cho dieu phoi vien xac nhan tai benh vien
+  bool get awaitingConfirmation => status == 'Accepted';
+
+  /// Ten hien thi: ten that neu da nhan loi, neu khong la ma che ND-xxxx
+  String get nameToShow =>
+      (contactName != null && contactName!.isNotEmpty) ? contactName! : displayName;
 
   /// Tong bon thanh phan, khong tinh chi phi nen bang 1 cua moi nguoi.
   double get extraCost =>
@@ -70,13 +85,15 @@ class CallItem {
         displayName: (j['displayName'] ?? '') as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
         status: (j['status'] ?? 'Pending') as String,
+        contactName: j['contactName'] as String?,
+        contactPhone: j['contactPhone'] as String?,
         sentAt: DateTime.parse(j['sentAt'] as String),
         expiresAt: DateTime.parse(j['expiresAt'] as String),
         respondedAt: j['respondedAt'] == null
             ? null
             : DateTime.tryParse(j['respondedAt'] as String),
         distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
-        travelTimeMinutes: (j['travelTimeMinutes'] ?? 0) as int,
+        travelTimeMinutes: ((j['travelTimeMinutes'] ?? 0) as num).round(),
         predictedProbability:
             (j['predictedProbability'] as num?)?.toDouble() ?? 0,
         cost: (j['cost'] as num?)?.toDouble() ?? 0,
@@ -148,7 +165,16 @@ class RequestDetail {
   final BloodRequestModel request;
 
   final int pendingCount;
+
+  /// Da nhan loi, dang tren duong den
   final int acceptedCount;
+
+  /// Da den va da hien that
+  final int donatedCount;
+
+  /// Da nhan loi nhung khong den
+  final int noShowCount;
+
   final int declinedCount;
   final int expiredCount;
 
@@ -158,19 +184,30 @@ class RequestDetail {
     required this.request,
     required this.pendingCount,
     required this.acceptedCount,
+    required this.donatedCount,
+    required this.noShowCount,
     required this.declinedCount,
     required this.expiredCount,
     required this.rounds,
   });
 
-  int get totalCalls =>
-      pendingCount + acceptedCount + declinedCount + expiredCount;
+  int get totalCalls => pendingCount + acceptedCount + donatedCount +
+      noShowCount + declinedCount + expiredCount;
+
+  /// Nguoi dang tren duong den, cho xac nhan tai benh vien (moi dot goi)
+  List<CallItem> get awaitingConfirmation => [
+        for (final CallRoundItem r in rounds)
+          for (final CallItem c in r.calls)
+            if (c.awaitingConfirmation) c,
+      ];
 
   factory RequestDetail.fromJson(Map<String, dynamic> j) => RequestDetail(
         request:
             BloodRequestModel.fromJson(j['request'] as Map<String, dynamic>),
         pendingCount: (j['pendingCount'] ?? 0) as int,
         acceptedCount: (j['acceptedCount'] ?? 0) as int,
+        donatedCount: (j['donatedCount'] ?? 0) as int,
+        noShowCount: (j['noShowCount'] ?? 0) as int,
         declinedCount: (j['declinedCount'] ?? 0) as int,
         expiredCount: (j['expiredCount'] ?? 0) as int,
         rounds: ((j['rounds'] ?? []) as List)

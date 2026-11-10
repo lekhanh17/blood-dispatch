@@ -86,12 +86,19 @@ public sealed class DispatchService
                 Message = $"Yeu cau da o trang thai {request.Status}, khong the dieu phoi tiep."
             };
 
-        int remaining = request.UnitsNeeded - request.UnitsFulfilled;
+        // Nguoi da nhan loi va dang tren duong den duoc tinh nhu se co mau,
+        // de dot goi tiep theo khong goi thua nguoi. Ai khong den thi dieu
+        // phoi vien danh dau "Khong den", so con thieu se tang tro lai.
+        int onTheWay = await CountOnTheWayAsync(requestId, ct);
+        int remaining = request.UnitsNeeded - request.UnitsFulfilled - onTheWay;
         if (remaining <= 0)
             return new DispatchResponseDto
             {
                 IsFeasible = true,
-                Message = "Yeu cau da duoc dap ung du."
+                Message = onTheWay > 0
+                    ? $"Da co {onTheWay} nguoi nhan loi dang den, du so don vi con thieu. "
+                    + "Hay xac nhan Da hien hoac danh dau Khong den truoc khi goi them."
+                    : "Yeu cau da duoc dap ung du."
             };
 
         // -------------------------------------------------------------
@@ -382,6 +389,14 @@ public sealed class DispatchService
 
     // -----------------------------------------------------------------
     // Nguoi hien phan hoi mot loi goi.
+    //
+    // DONG Y CHUA PHAI DA HIEN. Dong y chi la hua se den: nguoi do co the
+    // khong den, hoac den noi kham khong dat. Vi vay o buoc nay:
+    //   - KHONG cong don vi, KHONG tao Donation, KHONG khoa 84 ngay
+    //   - Chi dem nguoi nay vao so "dang den" de dot goi sau khong goi
+    //     thua nguoi
+    // Mau chi duoc tinh khi dieu phoi vien bam "Da hien" tai benh vien
+    // (ConfirmDonationAsync).
     // -----------------------------------------------------------------
     public async Task<BloodRequestDto> RespondAsync(
         Guid callId, bool accept, Guid? callerDonorId = null, CancellationToken ct = default)
@@ -412,9 +427,7 @@ public sealed class DispatchService
         var request = call.CallRound.BloodRequest;
 
         // Yeu cau da du mau hoac da dong trong luc nguoi hien con dang doc
-        // loi goi. Khong ghi nhan dong y nua - neu khong, nguoi hien den
-        // noi moi biet benh vien khong can, va UnitsFulfilled vuot qua
-        // UnitsNeeded.
+        // loi goi. Khong ghi nhan dong y nua.
         if (request.Status != RequestStatus.Open)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
@@ -423,62 +436,150 @@ public sealed class DispatchService
                 "Yeu cau nay da du mau hoac da dong. Cam on ban!");
         }
 
-        call.ResponseStatus = accept ? CallResponseStatus.Accepted : CallResponseStatus.Declined;
-        call.RespondedAt = now;
-
-        bool justFulfilled = false;
-
-        if (accept)
+        if (!accept)
         {
-            request.UnitsFulfilled++;
-
-            _db.Donations.Add(new Donation
-            {
-                Id = Guid.NewGuid(),
-                DonorId = call.DonorId,
-                HospitalId = request.HospitalId,
-                BloodRequestId = request.Id,
-                DonatedAt = now,
-                VolumeMl = 350
-            });
-
-            var donor = await _db.Donors.FirstAsync(d => d.Id == call.DonorId, ct);
-            donor.LastDonationDate = DateOnly.FromDateTime(now.Date);
-            donor.UpdatedAt = now;
-
-            if (request.UnitsFulfilled >= request.UnitsNeeded)
-            {
-                request.Status = RequestStatus.Fulfilled;
-                request.ClosedAt = now;
-                justFulfilled = true;
-            }
+            call.ResponseStatus = CallResponseStatus.Declined;
+            call.RespondedAt = now;
+            await _db.SaveChangesAsync(ct);
+            return await GetRequestAsync(request.Id, ct);
         }
 
-        // Ghi phan hoi va huy cac loi goi con lai trong MOT giao dich:
-        // ExecuteUpdateAsync chay thang xuong database, khong di qua
-        // SaveChangesAsync, nen phai boc chung giao dich de cung song cung chet.
+        // So don vi da "co nguoi lo": da hien that + dang tren duong den
+        int onTheWay = await CountOnTheWayAsync(request.Id, ct);
+        int covered = request.UnitsFulfilled + onTheWay;
+
+        // Du nguoi nhan loi roi thi khong nhan them, tranh nhieu nguoi
+        // cung den ma benh vien chi can mot vai don vi.
+        if (covered >= request.UnitsNeeded)
+        {
+            call.ResponseStatus = CallResponseStatus.Expired;
+            await _db.SaveChangesAsync(ct);
+            throw new InvalidOperationException(
+                "Da co du nguoi nhan loi cho ca nay. Cam on ban!");
+        }
+
+        call.ResponseStatus = CallResponseStatus.Accepted;
+        call.RespondedAt = now;
+
+        bool nowCovered = covered + 1 >= request.UnitsNeeded;
+
+        // Ghi phan hoi va (neu da du nguoi) huy cac loi goi con cho trong
+        // MOT giao dich. ExecuteUpdateAsync chay thang xuong database,
+        // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
             await _db.SaveChangesAsync(ct);
 
-            if (justFulfilled)
-            {
-                // Du mau roi: cac loi goi khac dang cho cua cung yeu cau
-                // chuyen sang Expired, de nguoi hien khac khong bam Dong y
-                // vo ich va khong bi tinh la "khong phan hoi".
-                await _db.Calls
-                    .Where(c => c.CallRound.BloodRequestId == request.Id
-                             && c.ResponseStatus == CallResponseStatus.Pending
-                             && c.Id != call.Id)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(c => c.ResponseStatus, CallResponseStatus.Expired), ct);
-            }
+            if (nowCovered)
+                await ExpireOtherPendingAsync(request.Id, call.Id, ct);
 
             await tx.CommitAsync(ct);
         }
 
         return await GetRequestAsync(request.Id, ct);
     }
+
+    // -----------------------------------------------------------------
+    // Dieu phoi vien xac nhan nguoi hien DA DEN VA DA HIEN tai benh vien.
+    // Day moi la luc mau duoc tinh vao yeu cau.
+    // -----------------------------------------------------------------
+    public async Task<BloodRequestDto> ConfirmDonationAsync(
+        Guid requestId, Guid callId, CancellationToken ct = default)
+    {
+        var now = DateTimeOffset.Now;
+        var (call, request) = await LoadAcceptedCallAsync(requestId, callId, ct);
+
+        call.ResponseStatus = CallResponseStatus.Donated;
+        request.UnitsFulfilled++;
+
+        _db.Donations.Add(new Donation
+        {
+            Id = Guid.NewGuid(),
+            DonorId = call.DonorId,
+            HospitalId = request.HospitalId,
+            BloodRequestId = request.Id,
+            DonatedAt = now,
+            VolumeMl = 350
+        });
+
+        // Bat dau tinh khoang cach 84 ngay tu hom nay
+        var donor = await _db.Donors.FirstAsync(d => d.Id == call.DonorId, ct);
+        donor.LastDonationDate = DateOnly.FromDateTime(now.Date);
+        donor.UpdatedAt = now;
+
+        bool justFulfilled = false;
+        if (request.Status == RequestStatus.Open && request.UnitsFulfilled >= request.UnitsNeeded)
+        {
+            request.Status = RequestStatus.Fulfilled;
+            request.ClosedAt = now;
+            justFulfilled = true;
+        }
+
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            await _db.SaveChangesAsync(ct);
+
+            // Du mau that su: khong ai can den nua
+            if (justFulfilled)
+                await ExpireOtherPendingAsync(request.Id, call.Id, ct);
+
+            await tx.CommitAsync(ct);
+        }
+
+        return await GetRequestAsync(request.Id, ct);
+    }
+
+    // -----------------------------------------------------------------
+    // Nguoi da nhan loi nhung khong den (hoac den ma kham khong dat).
+    // Yeu cau van mo, so don vi con thieu tang tro lai, nen dieu phoi
+    // vien bam "Goi dot tiep theo" la thuat toan goi nguoi bu vao.
+    // -----------------------------------------------------------------
+    public async Task<BloodRequestDto> MarkNoShowAsync(
+        Guid requestId, Guid callId, CancellationToken ct = default)
+    {
+        var (call, request) = await LoadAcceptedCallAsync(requestId, callId, ct);
+
+        call.ResponseStatus = CallResponseStatus.NoShow;
+        await _db.SaveChangesAsync(ct);
+
+        return await GetRequestAsync(request.Id, ct);
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Nap loi goi thuoc dung yeu cau, va phai dang o trang thai Accepted.
+    /// Kiem tra ca requestId de khong ai dung ma loi goi cua yeu cau khac
+    /// (co the thuoc benh vien khac) chen vao duong dan.
+    /// </summary>
+    private async Task<(Call Call, BloodRequest Request)> LoadAcceptedCallAsync(
+        Guid requestId, Guid callId, CancellationToken ct)
+    {
+        var call = await _db.Calls
+            .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest)
+            .FirstOrDefaultAsync(c => c.Id == callId
+                                   && c.CallRound.BloodRequestId == requestId, ct)
+            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
+        if (call.ResponseStatus != CallResponseStatus.Accepted)
+            throw new InvalidOperationException(
+                "Chi xac nhan duoc loi goi dang o trang thai Da nhan loi.");
+
+        return (call, call.CallRound.BloodRequest);
+    }
+
+    /// <summary>So nguoi da nhan loi va dang tren duong den.</summary>
+    private Task<int> CountOnTheWayAsync(Guid requestId, CancellationToken ct)
+        => _db.Calls.CountAsync(c => c.CallRound.BloodRequestId == requestId
+                                  && c.ResponseStatus == CallResponseStatus.Accepted, ct);
+
+    /// <summary>Huy cac loi goi con cho cua yeu cau (tru loi goi dang xu ly).</summary>
+    private Task<int> ExpireOtherPendingAsync(Guid requestId, Guid exceptCallId, CancellationToken ct)
+        => _db.Calls
+            .Where(c => c.CallRound.BloodRequestId == requestId
+                     && c.ResponseStatus == CallResponseStatus.Pending
+                     && c.Id != exceptCallId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.ResponseStatus, CallResponseStatus.Expired), ct);
 
     // -----------------------------------------------------------------
     public async Task<BloodRequestDto> GetRequestAsync(Guid requestId, CancellationToken ct = default)
@@ -507,8 +608,9 @@ public sealed class DispatchService
             EscalationLevel = r.EscalationLevel,
             CreatedAt = r.CreatedAt,
             TotalCallsSent = callStats.Sum(x => x.Count),
+            // Nguoi da nhan loi: dang den + da hien
             TotalAccepted = callStats
-                .Where(x => x.Status == CallResponseStatus.Accepted)
+                .Where(x => x.Status is CallResponseStatus.Accepted or CallResponseStatus.Donated)
                 .Sum(x => x.Count),
             MinutesRemaining = Math.Max(0, (int)(r.Deadline - DateTimeOffset.Now).TotalMinutes)
         };

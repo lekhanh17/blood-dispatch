@@ -131,7 +131,7 @@ class CallHistoryEntry {
   final DateTime sentAt;
   final DateTime? respondedAt;
 
-  /// Pending / Accepted / Declined / Expired / Snoozed
+  /// Pending / Accepted / Declined / Expired / Snoozed / Donated / NoShow
   final String status;
 
   /// Trang thai cua yeu cau mau: Open / Fulfilled / Failed / Cancelled
@@ -151,6 +151,8 @@ class CallHistoryEntry {
 
   String get statusLabel => switch (status) {
         'Accepted' => 'Đã đồng ý',
+        'Donated' => 'Đã hiến',
+        'NoShow' => 'Không đến',
         'Declined' => 'Đã từ chối',
         'Expired' => 'Hết hạn',
         'Snoozed' => 'Để sau',

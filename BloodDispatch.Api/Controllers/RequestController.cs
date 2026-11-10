@@ -181,6 +181,34 @@ public sealed class RequestsController : ControllerBase
             })
             .ToListAsync(ct);
 
+        // Danh tinh that chi lo ra voi nguoi da nhan loi: dieu phoi vien can
+        // ten va so dien thoai de lien lac, don tiep va xac nhan tai benh vien.
+        var revealStatuses = new[]
+        {
+            CallResponseStatus.Accepted, CallResponseStatus.Donated, CallResponseStatus.NoShow
+        };
+
+        var revealDonorIds = rows
+            .SelectMany(r => r.Calls)
+            .Where(c => revealStatuses.Contains(c.ResponseStatus))
+            .Select(c => c.DonorId)
+            .Distinct()
+            .ToList();
+
+        var contacts = new Dictionary<Guid, (string? Name, string? Phone)>();
+
+        if (revealDonorIds.Count > 0)
+        {
+            var found = await (from d in _db.Donors
+                               join u in _db.Users on d.UserId equals u.Id
+                               where revealDonorIds.Contains(d.Id)
+                               select new { d.Id, u.FullName, u.PhoneNumber })
+                              .ToListAsync(ct);
+
+            foreach (var x in found)
+                contacts[x.Id] = (x.FullName, x.PhoneNumber);
+        }
+
         var rounds = new List<CallRoundDto>(rows.Count);
 
         foreach (var r in rows)
@@ -200,11 +228,14 @@ public sealed class RequestsController : ControllerBase
                 ExpectedUnits = decision.ExpectedUnits,
                 RequiredExpectedUnits = decision.RequiredExpectedUnits,
                 TotalCost = decision.TotalCost,
-                AcceptedCount =
-                    r.Calls.Count(c => c.ResponseStatus == CallResponseStatus.Accepted),
+                // Nguoi da nhan loi trong dot nay: dang den + da hien
+                AcceptedCount = r.Calls.Count(c =>
+                    c.ResponseStatus is CallResponseStatus.Accepted or CallResponseStatus.Donated),
                 Calls = r.Calls.Select(c =>
                 {
                     var parts = decision.Terms.GetValueOrDefault(c.DonorId);
+                    bool reveal = revealStatuses.Contains(c.ResponseStatus)
+                               && contacts.ContainsKey(c.DonorId);
 
                     return new CallDto
                     {
@@ -214,6 +245,8 @@ public sealed class RequestsController : ControllerBase
                         BloodGroupText =
                             c.Group + (c.Rh == RhFactor.Positive ? "+" : "-"),
                         Status = c.ResponseStatus.ToString(),
+                        ContactName = reveal ? contacts[c.DonorId].Name : null,
+                        ContactPhone = reveal ? contacts[c.DonorId].Phone : null,
                         SentAt = c.SentAt,
                         ExpiresAt = c.ExpiresAt,
                         RespondedAt = c.RespondedAt,
@@ -240,12 +273,65 @@ public sealed class RequestsController : ControllerBase
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Pending),
             AcceptedCount =
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Accepted),
+            DonatedCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Donated),
+            NoShowCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.NoShow),
             DeclinedCount =
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Declined),
             ExpiredCount =
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Expired),
             Rounds = rounds
         });
+    }
+
+    // =================================================================
+    // XAC NHAN TAI BENH VIEN
+    //
+    // Nguoi hien bam "Dong y" chi la hua se den. Mau chi duoc tinh khi
+    // dieu phoi vien xac nhan nguoi do da den va da hien that.
+    // =================================================================
+
+    /// <summary>Nguoi hien da den va da hien: cong don vi, bat dau tinh 84 ngay.</summary>
+    [HttpPost("{id:guid}/calls/{callId:guid}/confirm-donation")]
+    public async Task<ActionResult<BloodRequestDto>> ConfirmDonation(
+        Guid id, Guid callId, CancellationToken ct)
+    {
+        if (!await CanAccessAsync(id, ct)) return NotFoundRequest(id);
+
+        try
+        {
+            return Ok(await _dispatch.ConfirmDonationAsync(id, callId, ct));
+        }
+        catch (KeyNotFoundException e)
+        {
+            return NotFound(new { message = e.Message });
+        }
+        catch (InvalidOperationException e)
+        {
+            return Conflict(new { message = e.Message });
+        }
+    }
+
+    /// <summary>Nguoi da nhan loi nhung khong den: tra lai so don vi con thieu.</summary>
+    [HttpPost("{id:guid}/calls/{callId:guid}/no-show")]
+    public async Task<ActionResult<BloodRequestDto>> MarkNoShow(
+        Guid id, Guid callId, CancellationToken ct)
+    {
+        if (!await CanAccessAsync(id, ct)) return NotFoundRequest(id);
+
+        try
+        {
+            return Ok(await _dispatch.MarkNoShowAsync(id, callId, ct));
+        }
+        catch (KeyNotFoundException e)
+        {
+            return NotFound(new { message = e.Message });
+        }
+        catch (InvalidOperationException e)
+        {
+            return Conflict(new { message = e.Message });
+        }
     }
 
     // =================================================================

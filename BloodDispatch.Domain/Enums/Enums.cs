@@ -5,5 +5,11 @@ public enum RhFactor { Positive = 1, Negative = 2 }
 public enum Gender { Male = 1, Female = 2, Other = 3 }
 public enum RequestPriority { Normal = 1, Urgent = 2, Critical = 3 }
 public enum RequestStatus { Open = 1, Fulfilled = 2, Failed = 3, Cancelled = 4 }
-public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snoozed = 4, Expired = 5 }
+
+// Accepted = da nhan loi, DANG TREN DUONG DEN (chua tinh mau)
+// Donated  = dieu phoi vien xac nhan da den va da hien (tinh vao UnitsFulfilled)
+// NoShow   = da nhan loi nhung khong den
+// Them gia tri o cuoi, KHONG doi so cu: cot ResponseStatus luu dang so.
+public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snoozed = 4, Expired = 5, Donated = 6, NoShow = 7 }
+
 public enum NotificationChannel { Fcm = 1, Sms = 2, Zalo = 3 }

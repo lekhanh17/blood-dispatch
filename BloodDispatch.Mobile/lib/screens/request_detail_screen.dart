@@ -20,6 +20,10 @@ import 'dispatch_result_screen.dart';
 //
 // Phan thu hai la thu bien luan diem "he ho tro ra quyet dinh" thanh
 // cai nhin thay duoc: khong chi biet may chon ai, ma biet vi sao.
+//
+// Nguoi hien "Dong y" chi la hua se den. The "Dang den benh vien" o dau
+// man hinh liet ke nhung nguoi nay de dieu phoi vien bam "Da hien" khi
+// ho den va hien xong, hoac "Khong den" de tra lai so don vi con thieu.
 // =====================================================================
 
 class RequestDetailScreen extends ConsumerWidget {
@@ -55,7 +59,7 @@ class RequestDetailScreen extends ConsumerWidget {
             onAction: () => ref.invalidate(requestDetailProvider(requestId)),
           ),
         ),
-        data: (RequestDetail d) => _Body(detail: d),
+        data: (RequestDetail d) => _Body(detail: d, requestId: requestId),
       ),
 
       bottomNavigationBar: detail.maybeWhen(
@@ -88,9 +92,10 @@ class RequestDetailScreen extends ConsumerWidget {
 
 // =====================================================================
 class _Body extends StatelessWidget {
-  const _Body({required this.detail});
+  const _Body({required this.detail, required this.requestId});
 
   final RequestDetail detail;
+  final String requestId;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +112,14 @@ class _Body extends StatelessWidget {
         _Header(request: r),
         const SizedBox(height: AppSpacing.xl),
         _ProgressCard(detail: detail),
+
+        if (detail.awaitingConfirmation.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xl),
+          _ArrivalsCard(
+            requestId: requestId,
+            calls: detail.awaitingConfirmation,
+          ),
+        ],
 
         if (detail.rounds.isEmpty) ...[
           const SizedBox(height: AppSpacing.xxl),
@@ -251,12 +264,23 @@ class _ProgressCard extends StatelessWidget {
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               children: [
-                if (detail.acceptedCount > 0)
+                if (detail.donatedCount > 0)
                   Pill(
                     icon: Icons.check_circle_outline,
-                    text: '${detail.acceptedCount} đồng ý',
+                    text: '${detail.donatedCount} đã hiến',
                     background: AppColors.successPale,
                     foreground: AppColors.successDeep,
+                  ),
+                if (detail.acceptedCount > 0)
+                  Pill(
+                    icon: Icons.directions_walk,
+                    text: '${detail.acceptedCount} đang đến',
+                    foreground: AppColors.successDeep,
+                  ),
+                if (detail.noShowCount > 0)
+                  Pill(
+                    icon: Icons.person_off_outlined,
+                    text: '${detail.noShowCount} không đến',
                   ),
                 if (detail.pendingCount > 0)
                   Pill(
@@ -276,6 +300,195 @@ class _ProgressCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+/// Nguoi da nhan loi, dang tren duong den. Dieu phoi vien xac nhan tai
+/// benh vien: "Da hien" moi cong don vi va bat dau tinh 84 ngay.
+class _ArrivalsCard extends ConsumerStatefulWidget {
+  const _ArrivalsCard({required this.requestId, required this.calls});
+
+  final String requestId;
+  final List<CallItem> calls;
+
+  @override
+  ConsumerState<_ArrivalsCard> createState() => _ArrivalsCardState();
+}
+
+class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
+  /// Loi goi dang gui len may chu, de khoa hai nut cua dung dong do
+  String? _busyCallId;
+
+  Future<void> _act(CallItem call, {required bool donated}) async {
+    final bool ok = await _confirm(
+      title: donated ? 'Xác nhận đã hiến?' : 'Đánh dấu không đến?',
+      message: donated
+          ? '${call.nameToShow} đã đến và hiến máu xong. Hệ thống sẽ cộng '
+              '1 đơn vị và người này không nhận lời gọi trong 84 ngày.'
+          : '${call.nameToShow} không đến hoặc khám không đạt. Số đơn vị '
+              'còn thiếu sẽ tăng lại, bạn có thể gọi đợt tiếp theo.',
+      action: donated ? 'Đã hiến' : 'Không đến',
+    );
+    if (!ok || !mounted) return;
+
+    setState(() => _busyCallId = call.id);
+
+    try {
+      final ArrivalRepository repo = ref.read(arrivalRepositoryProvider);
+      if (donated) {
+        await repo.confirmDonation(widget.requestId, call.id);
+      } else {
+        await repo.markNoShow(widget.requestId, call.id);
+      }
+
+      ref.invalidate(requestDetailProvider(widget.requestId));
+      ref.invalidate(openRequestsProvider);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(donated
+            ? 'Đã ghi nhận ${call.nameToShow} hiến máu.'
+            : 'Đã đánh dấu không đến. Có thể gọi đợt tiếp theo.'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+      ));
+    } finally {
+      if (mounted) setState(() => _busyCallId = null);
+    }
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String action,
+  }) async {
+    final bool? result = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: AppColors.canvas,
+        title: Text(title, style: AppText.headingMd),
+        content: Text(message, style: AppText.bodyMd),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('Huỷ',
+                style: AppText.buttonMd.copyWith(color: AppColors.mute)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(action,
+                style: AppText.buttonMd.copyWith(color: AppColors.ink)),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DateFormat tf = DateFormat('HH:mm');
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: const BoxDecoration(
+        color: AppColors.successPale,
+        borderRadius: AppRadius.rMd,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.directions_walk,
+                  size: 20, color: AppColors.successDeep),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Đang đến bệnh viện (${widget.calls.length})',
+                  style: AppText.headingMd
+                      .copyWith(color: AppColors.successDeep),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            'Bấm "Đã hiến" khi người hiến đến và hiến xong.',
+            style: AppText.captionSm.copyWith(color: AppColors.successDeep),
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          for (final CallItem c in widget.calls)
+            Container(
+              margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: const BoxDecoration(
+                color: AppColors.canvas,
+                borderRadius: AppRadius.rMd,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(c.nameToShow, style: AppText.bodyStrong),
+                      ),
+                      Pill(
+                        text: c.bloodGroupText,
+                        background: AppColors.surfaceCard,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (c.contactPhone != null && c.contactPhone!.isNotEmpty)
+                        c.contactPhone!,
+                      '${c.distanceKm.toStringAsFixed(1)} km',
+                      'khoảng ${c.travelTimeMinutes} phút',
+                      if (c.respondedAt != null)
+                        'nhận lời ${tf.format(c.respondedAt!.toLocal())}',
+                    ].join(' · '),
+                    style: AppText.captionSm,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton(
+                          label: 'Không đến',
+                          variant: AppButtonVariant.secondary,
+                          expand: true,
+                          onPressed: _busyCallId != null
+                              ? null
+                              : () => _act(c, donated: false),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Đã hiến',
+                          expand: true,
+                          loading: _busyCallId == c.id,
+                          onPressed: _busyCallId != null
+                              ? null
+                              : () => _act(c, donated: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -370,7 +583,7 @@ class _RoundCardState extends State<_RoundCard> {
                     Pill(text: 'Bậc ${r.escalationLevel}'),
                     if (r.acceptedCount > 0)
                       Pill(
-                        text: '${r.acceptedCount} đồng ý',
+                        text: '${r.acceptedCount} nhận lời',
                         background: AppColors.successPale,
                         foreground: AppColors.successDeep,
                       ),
@@ -463,7 +676,9 @@ class _CallCard extends StatelessWidget {
     final int percent = (call.predictedProbability * 100).round();
 
     final (Color bg, Color fg) = switch (call.status) {
-      'Accepted' => (AppColors.successPale, AppColors.successDeep),
+      'Donated' => (AppColors.successPale, AppColors.successDeep),
+      'Accepted' => (AppColors.surfaceCard, AppColors.successDeep),
+      'NoShow' => (AppColors.secondaryBg, AppColors.body),
       'Declined' => (AppColors.secondaryBg, AppColors.body),
       'Expired' => (AppColors.secondaryBg, AppColors.ash),
       _ => (AppColors.canvas, AppColors.mute),
@@ -481,7 +696,7 @@ class _CallCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(call.displayName, style: AppText.bodySmStrong),
+                child: Text(call.nameToShow, style: AppText.bodySmStrong),
               ),
               Pill(text: call.bloodGroupText,
                   background: AppColors.surfaceCard),
@@ -493,6 +708,12 @@ class _CallCard extends StatelessWidget {
               ),
             ],
           ),
+
+          if (call.contactPhone != null && call.contactPhone!.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('${call.displayName} · ${call.contactPhone}',
+                style: AppText.captionSm),
+          ],
 
           if (call.reason != null && call.reason!.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xs),

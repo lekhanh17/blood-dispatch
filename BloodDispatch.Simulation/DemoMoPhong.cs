@@ -8,6 +8,10 @@
 //   3. Chạy ba chiến lược trên CÙNG một dòng yêu cầu
 //   4. Lặp lại nhiều lần với hạt ngẫu nhiên khác nhau
 //   5. Xuất CSV và in bảng tổng hợp
+//
+// Kèm theo: ghi lại TỪNG lời gọi (đặc trưng + kết quả) vào
+// du-lieu-huan-luyen/calls.csv - dữ liệu huấn luyện mô hình dự đoán
+// xác suất phản hồi. Tắt bằng ExportTrainingData = false.
 // =====================================================================
 
 using System.Globalization;
@@ -26,6 +30,10 @@ const string ConnectionString =
 // Tăng lên 30 khi chạy bản cuối để đưa vào báo cáo (chạy lâu hơn ba lần).
 const int Repetitions = 10;
 const int BaseSeed = 20261020;
+
+// Ghi dữ liệu huấn luyện trong lúc mô phỏng. Không làm thay đổi kết quả
+// mô phỏng: chỉ đọc trạng thái, không rút thêm số ngẫu nhiên nào.
+const bool ExportTrainingData = true;
 
 var cfg = new SimConfig { Seed = BaseSeed };
 var outputDir = Path.Combine(AppContext.BaseDirectory, "ket-qua-mo-phong");
@@ -60,10 +68,19 @@ using (var db = new AppDbContext(options))
 
     foreach (var d in dRows)
     {
-        // Khoảng cách tới từng bệnh viện, tính sẵn một lần
+        // Khoảng cách tới từng bệnh viện (MÉT), tính sẵn một lần.
+        //
+        // KHÔNG dùng d.Location.Distance(...) ở đây: phép tính này chạy
+        // trong bộ nhớ bằng NetTopologySuite, mà NTS tính khoảng cách
+        // PHẲNG theo đơn vị của tọa độ - tức là ĐỘ, không phải mét
+        // (0,1 độ ≈ 11 km bị hiểu thành 0,1 m). Chỉ khi phép Distance nằm
+        // trong truy vấn LINQ gửi xuống SQL Server thì mới thành STDistance
+        // và ra mét - đó là lý do API tính đúng còn mô phỏng thì không.
         var dist = new double[hRows.Count];
         for (int i = 0; i < hRows.Count; i++)
-            dist[i] = d.Location.Distance(hRows[i].Location);
+            dist[i] = HaversineMeters(
+                d.Location.Y, d.Location.X,
+                hRows[i].Location.Y, hRows[i].Location.X);
 
         int age = today.Year - d.DateOfBirth.Year;
         if (d.DateOfBirth.AddYears(age) > today) age--;
@@ -92,6 +109,13 @@ using (var db = new AppDbContext(options))
 
 Console.WriteLine($"  Bệnh viện : {hospitals.Count}");
 Console.WriteLine($"  Người hiến: {donors.Count}");
+
+// Kiểm tra nhanh đơn vị khoảng cách: TP.HCM rộng vài chục km, nên
+// khoảng cách trung bình phải cỡ 5-20 km, không phải vài mét.
+double avgKm = donors.Average(x => x.DistanceMeters.Min()) / 1000.0;
+double avgTravel = donors.Average(x =>
+    Enumerable.Range(0, hospitals.Count).Min(i => x.TravelMinutesTo(i, cfg.UrbanSpeedKmh)));
+Console.WriteLine($"  Khoảng cách TB tới bệnh viện gần nhất: {avgKm:F1} km, {avgTravel:F0} phút");
 Console.WriteLine();
 
 // ---------------------------------------------------------------------
@@ -112,6 +136,10 @@ var detailRows = new List<string>
 
 var startDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(7));
 
+var trainingPath = Path.Combine(AppContext.BaseDirectory, "du-lieu-huan-luyen", "calls.csv");
+using var trainingWriter = ExportTrainingData ? new TrainingDataWriter(trainingPath) : null;
+Action<CallRecord>? onCall = trainingWriter is null ? null : trainingWriter.Write;
+
 var totalWatch = System.Diagnostics.Stopwatch.StartNew();
 
 for (int rep = 0; rep < Repetitions; rep++)
@@ -127,7 +155,7 @@ for (int rep = 0; rep < Repetitions; rep++)
     foreach (var strategy in strategies)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var (metrics, outcomes) = engine.Run(strategy, seed);
+        var (metrics, outcomes) = engine.Run(strategy, seed, onCall);
         watch.Stop();
 
         Console.WriteLine(
@@ -212,6 +240,8 @@ PrintRow("Đơn vị O dùng cho bệnh nhân khác", m => m.OUnitsForNonOPatien
 Console.WriteLine();
 Console.WriteLine($"Đã xuất: {summaryPath}");
 Console.WriteLine($"Đã xuất: {detailPath}");
+if (trainingWriter is not null)
+    Console.WriteLine($"Đã xuất: {trainingPath}  ({trainingWriter.Rows:N0} lời gọi)");
 Console.WriteLine();
 Console.WriteLine("Hoàn tất.");
 
@@ -231,6 +261,20 @@ void PrintRow(string label, Func<StrategyMetrics, double> pick, string fmt)
     }
 
     Console.WriteLine($"{label,-38}{Cell("B1-NhanTinHangLoat"),14}{Cell("B2-GoiNguoiGanNhat"),14}{Cell("A-ThuatToanToiUu"),14}");
+}
+
+// Khoảng cách trên mặt cầu giữa hai tọa độ (vĩ độ, kinh độ), đơn vị mét.
+// Sai khác với STDistance của SQL Server (tính trên ellipsoid) dưới 0,5%.
+static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
+{
+    const double EarthRadius = 6_371_000;
+    double rad = Math.PI / 180;
+    double dLat = (lat2 - lat1) * rad;
+    double dLon = (lon2 - lon1) * rad;
+    double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+             + Math.Cos(lat1 * rad) * Math.Cos(lat2 * rad)
+             * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+    return 2 * EarthRadius * Math.Asin(Math.Sqrt(a));
 }
 
 static double StdDev(List<double> xs)

@@ -12,6 +12,9 @@ namespace BloodDispatch.Simulation.Engine;
 //   3. Gui loi goi, tung dong xu xem ai dong y
 //   4. Neu chua du, cho roi sang dot tiep theo
 //   5. Cap nhat trang thai nguoi hien: ngay hien, muc gan bo, bo cuoc
+//
+// Tuy chon: truyen onCall vao Run() de ghi lai tung loi goi kem dac trung
+// va ket qua - day la du lieu huan luyen mo hinh du doan xac suat phan hoi.
 // =====================================================================
 
 public sealed class SimulationEngine
@@ -28,8 +31,12 @@ public sealed class SimulationEngine
         _requests = requests;
     }
 
+    /// <param name="onCall">
+    /// Neu khac null: duoc goi mot lan cho moi loi goi CO KET QUA (dong y /
+    /// tu choi / im lang), de xuat du lieu huan luyen.
+    /// </param>
     public (StrategyMetrics Metrics, List<RequestOutcome> Outcomes) Run(
-        IDispatchStrategy strategy, int seed)
+        IDispatchStrategy strategy, int seed, Action<CallRecord>? onCall = null)
     {
         // Dua quan the ve trang thai ban dau de ba chien luoc xuat phat nhu nhau
         foreach (var d in _donors) d.Reset();
@@ -51,7 +58,7 @@ public sealed class SimulationEngine
                 foreach (var d in _donors) ResponseModel.MonthlyRecovery(d);
             }
 
-            var outcome = ProcessRequest(req, strategy, rng);
+            var outcome = ProcessRequest(req, strategy, seed, rng, onCall);
             outcomes.Add(outcome);
 
             metrics.TotalRequests++;
@@ -77,7 +84,9 @@ public sealed class SimulationEngine
     }
 
     // -----------------------------------------------------------------
-    private RequestOutcome ProcessRequest(SimRequest req, IDispatchStrategy strategy, Random rng)
+    private RequestOutcome ProcessRequest(
+        SimRequest req, IDispatchStrategy strategy, int seed, Random rng,
+        Action<CallRecord>? onCall)
     {
         int remaining = req.UnitsNeeded;
         int callsSent = 0, rounds = 0, collected = 0, oForNonO = 0;
@@ -100,20 +109,34 @@ public sealed class SimulationEngine
 
             foreach (var donor in chosen)
             {
+                int travel = donor.TravelMinutesTo(req.HospitalIndex, _cfg.UrbanSpeedKmh);
+
+                // Chup dac trung TRUOC khi loi goi nay duoc tinh vao lich su
+                var record = onCall is null || remaining <= 0
+                    ? null
+                    : CallRecord.Capture(strategy.Name, seed, req, donor, now,
+                                         travel, remaining, rounds);
+
                 alreadyCalled.Add(donor.Id);
                 donor.CallTimes.Add(now);
+                donor.CallsReceived++;
+                donor.LastCallAt = now;
                 callsSent++;
                 ResponseModel.OnCallSent(donor);
 
                 if (remaining <= 0) continue;  // da du, nhung loi goi van da gui di
 
-                int travel = donor.TravelMinutesTo(req.HospitalIndex, _cfg.UrbanSpeedKmh);
+                double trueP = ResponseModel.TrueProbability(donor, travel, req, now);
+                bool accepted = rng.NextDouble() < trueP;
 
-                if (ResponseModel.Accepts(donor, travel, req, now, rng))
+                if (accepted)
                 {
                     remaining--;
                     collected++;
                     donor.LastDonation = DateOnly.FromDateTime(now.Date);
+                    donor.Accepts++;
+                    donor.LastOutcome = 1;
+                    donor.LastAcceptAt = now;
                     ResponseModel.OnDonated(donor);
 
                     // Tre do nguoi hien thu xep cong viec roi moi len duong
@@ -127,8 +150,25 @@ public sealed class SimulationEngine
                 else
                 {
                     // Mot phan tu choi ro rang, phan con lai im lang
-                    if (rng.NextDouble() < 0.45) ResponseModel.OnDeclined(donor);
-                    else ResponseModel.OnIgnored(donor);
+                    if (rng.NextDouble() < 0.45)
+                    {
+                        ResponseModel.OnDeclined(donor);
+                        donor.Declines++;
+                        donor.LastOutcome = 2;
+                    }
+                    else
+                    {
+                        ResponseModel.OnIgnored(donor);
+                        donor.Ignores++;
+                        donor.LastOutcome = 3;
+                    }
+                }
+
+                if (record is not null)
+                {
+                    record.Accepted = accepted;
+                    record.TrueProbability = trueP;
+                    onCall!(record);
                 }
 
                 ResponseModel.CheckChurn(donor, _cfg.ChurnThreshold);

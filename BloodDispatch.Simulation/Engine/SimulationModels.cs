@@ -48,6 +48,33 @@ public sealed class SimDonor
     /// <summary>Con nhan loi goi hay da bo cuoc.</summary>
     public bool Active { get; set; } = true;
 
+    // -----------------------------------------------------------------
+    // LICH SU TUONG TAC QUAN SAT DUOC
+    //
+    // Khac voi Trait va Engagement (an, chi the gioi mo phong biet), cac
+    // dai luong duoi day he thong that CUNG GHI LAI DUOC: moi loi goi trong
+    // bang Calls deu co trang thai Accepted / Declined / Expired. Mo hinh
+    // hoc may chi duoc phep dung nhom nay de du doan.
+    // -----------------------------------------------------------------
+
+    /// <summary>Tong so loi goi da nhan (ke ca loi goi gui sau khi yeu cau da du).</summary>
+    public int CallsReceived { get; set; }
+
+    /// <summary>So lan dong y.</summary>
+    public int Accepts { get; set; }
+
+    /// <summary>So lan tu choi ro rang.</summary>
+    public int Declines { get; set; }
+
+    /// <summary>So lan im lang den het han.</summary>
+    public int Ignores { get; set; }
+
+    /// <summary>Ket qua lan gan nhat: 0 chua co, 1 dong y, 2 tu choi, 3 im lang.</summary>
+    public int LastOutcome { get; set; }
+
+    public DateTimeOffset? LastCallAt { get; set; }
+    public DateTimeOffset? LastAcceptAt { get; set; }
+
     public int TravelMinutesTo(int hospitalIndex, double speedKmh)
         => (int)Math.Ceiling(DistanceMeters[hospitalIndex] / 1000.0 / speedKmh * 60);
 
@@ -72,6 +99,14 @@ public sealed class SimDonor
         Engagement = 1.0;
         Active = true;
         LastDonation = InitialLastDonation;
+
+        CallsReceived = 0;
+        Accepts = 0;
+        Declines = 0;
+        Ignores = 0;
+        LastOutcome = 0;
+        LastCallAt = null;
+        LastAcceptAt = null;
     }
 
     public DateOnly? InitialLastDonation { get; set; }

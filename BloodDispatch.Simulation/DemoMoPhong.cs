@@ -12,15 +12,33 @@
 // Kèm theo: ghi lại TỪNG lời gọi (đặc trưng + kết quả) vào
 // du-lieu-huan-luyen/calls.csv - dữ liệu huấn luyện mô hình dự đoán
 // xác suất phản hồi. Tắt bằng ExportTrainingData = false.
+//
+// Chế độ huấn luyện:  dotnet run -- train
+//   Đọc calls.csv, huấn luyện hồi quy logistic + FastTree, so với công
+//   thức tay, lưu mô hình vào mo-hinh/. Không chạy mô phỏng.
 // =====================================================================
 
 using System.Globalization;
 using System.Text;
 using BloodDispatch.Infrastructure.Data;
 using BloodDispatch.Simulation.Engine;
+using BloodDispatch.Simulation.Training;
 using Microsoft.EntityFrameworkCore;
 
 Console.OutputEncoding = Encoding.UTF8;
+
+// ---------------------------------------------------------------------
+// Chế độ huấn luyện mô hình (không chạy mô phỏng)
+// ---------------------------------------------------------------------
+if (args.Length > 0 && args[0] == "train")
+{
+    var csv = args.Length > 1
+        ? args[1]
+        : Path.Combine(AppContext.BaseDirectory, "du-lieu-huan-luyen", "calls.csv");
+
+    ResponseModelTrainer.Run(csv, Path.Combine(AppContext.BaseDirectory, "mo-hinh"));
+    return;
+}
 
 const string ConnectionString =
     "Server=YUNGLUXX;Database=BloodDispatch;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true";

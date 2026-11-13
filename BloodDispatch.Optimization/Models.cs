@@ -32,6 +32,12 @@ public sealed class DonorCandidate
     public required bool HealthEligible { get; init; }
     public required int Age { get; init; }
     public required decimal WeightKg { get; init; }
+
+    /// <summary>
+    /// Lich su phan hoi - dau vao cua mo hinh hoc may. Khong bat buoc:
+    /// de null thi coi nhu nguoi moi, va cong thuc heuristic khong dung toi.
+    /// </summary>
+    public DonorHistory? History { get; init; }
 }
 
 /// <summary>Mot yeu cau mau can dieu phoi.</summary>

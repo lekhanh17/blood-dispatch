@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.ML" Version="6.0.0" />
+    <PackageReference Include="Microsoft.ML.FastTree" Version="6.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\BloodDispatch.Domain\BloodDispatch.Domain.csproj" />
     <ProjectReference Include="..\BloodDispatch.Infrastructure\BloodDispatch.Infrastructure.csproj" />
     <ProjectReference Include="..\BloodDispatch.Optimization\BloodDispatch.Optimization.csproj" />

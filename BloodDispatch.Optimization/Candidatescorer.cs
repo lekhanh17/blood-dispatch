@@ -5,8 +5,9 @@
 //
 // Hai dai luong:
 //   - Probability (p_i) : xac suat nguoi do dong y va den kip.
-//                         Giai doan nay dung cong thuc heuristic lam MOC CO SO.
-//                         Giai doan sau thay bang mo hinh hoc may.
+//                         Do IProbabilityEstimator cung cap: cong thuc
+//                         heuristic ben duoi (moc co so) hoac mo hinh hoc
+//                         may (MlProbabilityEstimator).
 //   - Cost (c_i)        : chi phi goi nguoi do, gom bon thanh phan.
 //
 // c_i = 1
@@ -46,8 +47,14 @@ public static class CandidateScorer
         return Math.Clamp(p, 0.05, 0.95);
     }
 
+    /// <summary>Cham diem bang cong thuc tay (giu cho tuong thich cu).</summary>
     public static ScoredCandidate Score(
         DonorCandidate d, BloodRequestInput r, SolverOptions o)
+        => Score(d, r, o, EstimateProbability(d, o));
+
+    /// <summary>Cham diem voi xac suat da duoc uoc luong tu ben ngoai.</summary>
+    public static ScoredCandidate Score(
+        DonorCandidate d, BloodRequestInput r, SolverOptions o, double probability)
     {
         double fatigue = (double)d.RecentCallCount / Math.Max(o.MaxCallsPer30Days, 1);
 
@@ -67,7 +74,7 @@ public static class CandidateScorer
         return new ScoredCandidate
         {
             Donor = d,
-            Probability = EstimateProbability(d, o),
+            Probability = probability,
             Cost = cost,
             FatigueTerm = o.L1Fatigue * fatigue,
             RarityTerm = o.L2Rarity * rarity,

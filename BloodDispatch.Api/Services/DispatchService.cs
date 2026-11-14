@@ -170,6 +170,10 @@ public sealed class DispatchService
             .Select(g => new { DonorId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.DonorId, x => x.Count, ct);
 
+        // Lich su phan hoi cua tung ung vien - dau vao cua mo hinh hoc may
+        // (cong thuc tay khong dung toi). Tinh trong mot nam gan nhat.
+        var histories = await LoadHistoriesAsync(now, ct);
+
         var today = DateOnly.FromDateTime(now.Date);
 
         // Toa do tra ve cho ung dung ve ban do. Giu rieng o day thay vi
@@ -197,7 +201,8 @@ public sealed class DispatchService
                     IsAvailable = d.IsAvailable,
                     HealthEligible = d.HealthEligible,
                     Age = CalculateAge(d.DateOfBirth, today),
-                    WeightKg = d.WeightKg
+                    WeightKg = d.WeightKg,
+                    History = histories.GetValueOrDefault(d.Id)
                 }
             })
             .ToList();
@@ -619,6 +624,60 @@ public sealed class DispatchService
     // =================================================================
     // Ham phu tro
     // =================================================================
+
+    /// <summary>
+    /// Lich su phan hoi cua moi nguoi hien trong 365 ngay qua, cung dinh
+    /// nghia voi luc huan luyen tren du lieu mo phong:
+    ///   - Dong y   : Accepted, Donated, NoShow (nguoi do da noi "co")
+    ///   - Tu choi  : Declined
+    ///   - Im lang  : Expired
+    /// Loi goi con Pending chi tinh vao tong so loi goi, chua co ket qua.
+    ///
+    /// Gioi han: Expired con gom ca loi goi bi huy vi yeu cau da du nguoi,
+    /// tuc la nguoi do khong he im lang. Can ghi ro khi danh gia tren du
+    /// lieu that.
+    /// </summary>
+    private async Task<Dictionary<Guid, DonorHistory>> LoadHistoriesAsync(
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var since = now.AddDays(-365);
+
+        var rows = await _db.Calls
+            .Where(c => c.SentAt >= since)
+            .Select(c => new { c.DonorId, c.SentAt, c.ResponseStatus })
+            .ToListAsync(ct);
+
+        static bool IsAccept(CallResponseStatus s) =>
+            s is CallResponseStatus.Accepted or CallResponseStatus.Donated or CallResponseStatus.NoShow;
+
+        var result = new Dictionary<Guid, DonorHistory>();
+
+        foreach (var g in rows.GroupBy(r => r.DonorId))
+        {
+            var answered = g.Where(r => r.ResponseStatus != CallResponseStatus.Pending)
+                            .OrderByDescending(r => r.SentAt)
+                            .ToList();
+
+            var last = answered.FirstOrDefault();
+            var lastAccept = answered.FirstOrDefault(r => IsAccept(r.ResponseStatus));
+
+            result[g.Key] = new DonorHistory
+            {
+                PrevCalls = g.Count(),
+                PrevAccepts = answered.Count(r => IsAccept(r.ResponseStatus)),
+                PrevDeclines = answered.Count(r => r.ResponseStatus == CallResponseStatus.Declined),
+                PrevIgnores = answered.Count(r => r.ResponseStatus == CallResponseStatus.Expired),
+                LastOutcome = last is null ? 0
+                    : IsAccept(last.ResponseStatus) ? 1
+                    : last.ResponseStatus == CallResponseStatus.Declined ? 2
+                    : 3,
+                DaysSinceLastCall = (now - g.Max(r => r.SentAt)).TotalDays,
+                DaysSinceLastAccept = lastAccept is null ? null : (now - lastAccept.SentAt).TotalDays
+            };
+        }
+
+        return result;
+    }
 
     private async Task<List<InventoryHintDto>> FindInventoryElsewhereAsync(
         BloodRequest request, CancellationToken ct)

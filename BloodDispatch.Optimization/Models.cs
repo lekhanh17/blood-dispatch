@@ -89,6 +89,40 @@ public sealed class SolverOptions
 
     public double TimeLimitSeconds { get; init; } = 5.0;
 
+    /// <summary>
+    /// Ban sao voi he so an toan khac. Dung khi so sanh cac muc alpha:
+    /// alpha duoc chon luc xac suat con bi thoi phong (cong thuc tay uoc
+    /// luong cao gap khoang 2,2 lan thuc te), nen khi xac suat da trung thuc
+    /// thi can danh gia lai.
+    /// </summary>
+    public SolverOptions WithAlpha(double alpha) => Copy(alpha, L2Rarity);
+
+    /// <summary>
+    /// Ban sao voi trong so phat do quy hiem (L2) khac. Xac suat hoc may
+    /// phan hoa ro hon cong thuc tay, nen bo giai de "doi" do quy hiem lay
+    /// xac suat cao hon - can L2 lon hon de giu nhom O cho dung cho.
+    /// </summary>
+    public SolverOptions WithRarity(double l2) => Copy(Alpha, l2);
+
+    private SolverOptions Copy(double alpha, double l2) => new()
+    {
+        MinGapDays = MinGapDays,
+        MinAge = MinAge,
+        MaxAge = MaxAge,
+        MinWeightKg = MinWeightKg,
+        PrepMinutes = PrepMinutes,
+        MaxCallsPerRound = MaxCallsPerRound,
+        MaxCallsPer30Days = MaxCallsPer30Days,
+        SameBloodGroupOnly = SameBloodGroupOnly,
+        Alpha = alpha,
+        L1Fatigue = L1Fatigue,
+        L2Rarity = l2,
+        L3Distance = L3Distance,
+        L4Unavailable = L4Unavailable,
+        TravelReferenceMinutes = TravelReferenceMinutes,
+        TimeLimitSeconds = TimeLimitSeconds
+    };
+
     /// <summary>Ca cang khan thi he so an toan cang cao va tran goi cang rong.</summary>
     public static SolverOptions ForPriority(RequestPriority p, bool sameGroupOnly = false) => p switch
     {
@@ -171,6 +205,13 @@ public sealed class DispatchResult
 
     public required double ExpectedUnits { get; init; }
     public required double RequiredExpectedUnits { get; init; }
+
+    /// <summary>
+    /// true = bai toan goc khong kha thi, Selected la nghiem cua bai toan
+    /// da NOI rang buoc C6 (xem DispatchSolver.SolveBestEffort).
+    /// Khi do IsFeasible van la false.
+    /// </summary>
+    public bool IsRelaxed { get; init; }
 
     /// <summary>Tong chi phi cua tap duoc chon.</summary>
     public double TotalCost => Selected.Sum(s => s.Cost);

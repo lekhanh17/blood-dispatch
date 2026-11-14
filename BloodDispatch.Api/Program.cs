@@ -74,7 +74,19 @@ builder.Services.AddAuthorization();
 
 // --- Dich vu cua do an ---
 // Bo giai CP-SAT khong giu trang thai nen dung Singleton duoc.
-builder.Services.AddSingleton<DispatchSolver>();
+//
+// Xac suat phan hoi: co file mo hinh (Prediction:ModelPath, tinh tu thu
+// muc project API) thi dung mo hinh hoc may, khong co thi dung cong thuc
+// tay nhu truoc. MlProbabilityEstimator tu khoa khi nhieu yeu cau goi cung luc.
+var modelSetting = builder.Configuration["Prediction:ModelPath"];
+var modelFullPath = string.IsNullOrWhiteSpace(modelSetting)
+    ? null
+    : Path.Combine(builder.Environment.ContentRootPath, modelSetting);
+bool mlEnabled = modelFullPath is not null && File.Exists(modelFullPath);
+
+builder.Services.AddSingleton(_ => mlEnabled
+    ? new DispatchSolver(new MlProbabilityEstimator(modelFullPath!, "FastTree"))
+    : new DispatchSolver());
 
 // Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
 builder.Services.AddScoped<DispatchService>();
@@ -191,6 +203,13 @@ else
     app.Logger.LogWarning(
         "Thong bao day: TAT - khong tim thay file khoa Firebase tai '{Path}'. Chi ghi log.",
         firebaseKeyPath ?? "(chua cau hinh Firebase:CredentialPath)");
+
+if (mlEnabled)
+    app.Logger.LogInformation("Xac suat phan hoi: mo hinh hoc may ({Path})", modelFullPath);
+else
+    app.Logger.LogWarning(
+        "Xac suat phan hoi: cong thuc tay - khong thay file mo hinh '{Path}'",
+        modelFullPath ?? "(chua cau hinh Prediction:ModelPath)");
 
 if (mailEnabled)
     app.Logger.LogInformation("Gui email: BAT (SMTP {Host})", builder.Configuration["Smtp:Host"] ?? "smtp.gmail.com");

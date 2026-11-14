@@ -18,6 +18,9 @@ namespace BloodDispatch.Optimization;
 // Làm vậy vừa nhanh hơn, vừa cho phép ghi lại LÝ DO từng người bị loại -
 // dữ liệu cần cho màn hình cảnh báo không khả thi.
 //
+// Xác suất p_i lấy từ IProbabilityEstimator: công thức tay (mặc định)
+// hoặc mô hình học máy. Mô hình CP-SAT không thay đổi.
+//
 // Lưu ý kỹ thuật: CP-SAT làm việc trên số nguyên, nên xác suất và chi phí
 // được nhân 1000 rồi làm tròn trước khi đưa vào mô hình.
 // =====================================================================
@@ -25,6 +28,24 @@ namespace BloodDispatch.Optimization;
 public sealed class DispatchSolver
 {
     private const int Scale = 1000;
+
+    private readonly IProbabilityEstimator _estimator;
+    private readonly bool _deterministic;
+
+    /// <param name="estimator">Null = dùng công thức tay như trước.</param>
+    /// <param name="deterministic">
+    /// true = một luồng, hạt ngẫu nhiên cố định, giới hạn thời gian TẤT ĐỊNH.
+    /// Cùng đầu vào luôn cho cùng kết quả - bắt buộc khi so sánh các cấu
+    /// hình trong mô phỏng. Mặc định false: API cần nhanh hơn cần lặp lại.
+    /// </param>
+    public DispatchSolver(IProbabilityEstimator? estimator = null, bool deterministic = false)
+    {
+        _estimator = estimator ?? HeuristicProbabilityEstimator.Instance;
+        _deterministic = deterministic;
+    }
+
+    /// <summary>Tên cách ước lượng xác suất đang dùng.</summary>
+    public string EstimatorName => _estimator.Name;
 
     public DispatchResult Solve(
         BloodRequestInput request,
@@ -49,7 +70,8 @@ public sealed class DispatchSolver
                 continue;
             }
 
-            eligible.Add(CandidateScorer.Score(donor, request, opt));
+            double p = _estimator.Estimate(donor, request, now, opt);
+            eligible.Add(CandidateScorer.Score(donor, request, opt, p));
         }
 
         double required = opt.Alpha * request.UnitsNeeded;
@@ -110,12 +132,19 @@ public sealed class DispatchSolver
         // có giá trị hơn nghiệm tối ưu sau 3 phút.
         // CultureInfo.InvariantCulture là bắt buộc - trên máy đặt ngôn ngữ
         // tiếng Việt, số thập phân sẽ in ra dấu phẩy và làm hỏng tham số.
+        //
+        // Chế độ tất định: CP-SAT mặc định chạy nhiều luồng song song và
+        // dừng theo đồng hồ thật, nên hai lần chạy có thể ra hai nghiệm khác
+        // nhau. Một luồng + hạt cố định + max_deterministic_time (đo bằng
+        // khối lượng tính toán, không phụ thuộc máy nhanh hay chậm) thì
+        // cùng đầu vào luôn cho cùng nghiệm.
         // -------------------------------------------------------------
-        var solver = new CpSolver
-        {
-            StringParameters =
-                $"max_time_in_seconds:{opt.TimeLimitSeconds.ToString(CultureInfo.InvariantCulture)}"
-        };
+        string limit = opt.TimeLimitSeconds.ToString(CultureInfo.InvariantCulture);
+        string parameters = _deterministic
+            ? $"num_workers:1 random_seed:42 max_deterministic_time:{limit} max_time_in_seconds:60"
+            : $"max_time_in_seconds:{limit}";
+
+        var solver = new CpSolver { StringParameters = parameters };
 
         CpSolverStatus status = solver.Solve(model);
         stopwatch.Stop();
@@ -150,6 +179,101 @@ public sealed class DispatchSolver
             ExclusionBreakdown = breakdown,
             ExpectedUnits = selected.Sum(s => s.Probability),
             RequiredExpectedUnits = required
+        };
+    }
+
+    // -----------------------------------------------------------------
+    // GIẢI "CỐ GẮNG TỐI ĐA" KHI BÀI TOÁN GỐC KHÔNG KHẢ THI
+    //
+    // Không khả thi nghĩa là không có tập <= K người nào đạt được kỳ vọng
+    // alpha * n. Lúc đó vẫn phải gọi ai đó - câu hỏi là gọi AI.
+    //
+    // Cách cũ (trong mô phỏng): gọi K người GẦN NHẤT. Cách này bỏ qua toàn
+    // bộ hàm chi phí, nên đúng ở những đợt khó nhất hệ thống lại tiêu nhóm O
+    // và gọi dồn người đã mệt như chiến lược B2.
+    //
+    // Cách mới: NỚI ràng buộc C6 rồi giải lại, hàm mục tiêu giữ nguyên.
+    //   best   = tổng xác suất của K người có xác suất cao nhất
+    //            (kỳ vọng lớn nhất có thể đạt với trần K lời gọi)
+    //   target = relaxation * best          (mặc định 0,9)
+    //   Giải lại với C6: SUM(p_i * x_i) >= target
+    //
+    // Ý nghĩa: chấp nhận kỳ vọng thấp hơn tối đa 10% so với mức tốt nhất
+    // có thể, để đổi lấy việc chọn người theo chi phí (độ quý hiếm, mức
+    // mệt mỏi, khoảng cách) thay vì chỉ theo xác suất.
+    //
+    // Trường hợp số người đủ điều kiện <= K: gọi hết - không còn gì để chọn.
+    // Kết quả trả về có IsFeasible = false và IsRelaxed = true để nơi gọi
+    // vẫn biết đây là đợt không đạt ngưỡng an toàn.
+    //
+    // KẾT QUẢ THỬ NGHIỆM (mô phỏng 12 tháng, 10 hạt): KHÔNG DÙNG.
+    //   - Đáp ứng giảm ~1 điểm (công thức tay, p = 0,005).
+    //   - Nhóm O không giảm: người nhóm O được gọi ở đợt không khả thi
+    //     (yêu cầu khó, ở xa, ban đêm) hầu như không nhận lời.
+    //   - Số đợt không khả thi tăng gần gấp đôi do hiệu ứng dây chuyền:
+    //     thu ít hơn -> đợt sau thiếu nhiều hơn -> lại không khả thi.
+    // Giữ lại mã để tái lập thí nghiệm trong báo cáo.
+    // -----------------------------------------------------------------
+    public DispatchResult SolveBestEffort(
+        BloodRequestInput request,
+        IReadOnlyList<DonorCandidate> pool,
+        SolverOptions opt,
+        DateTimeOffset now,
+        double relaxation = 0.9)
+    {
+        var first = Solve(request, pool, opt, now);
+        if (first.IsFeasible || first.EligibleCount == 0) return first;
+
+        // Khi không khả thi, NotSelected chứa toàn bộ người đủ điều kiện
+        var eligible = first.NotSelected;
+        int k = opt.MaxCallsPerRound;
+
+        if (eligible.Count <= k)
+            return Relaxed(first, eligible, "RELAXED_CALL_ALL", first.SolverDurationMs);
+
+        double best = eligible
+            .OrderByDescending(e => e.Probability)
+            .Take(k)
+            .Sum(e => e.Probability);
+
+        double target = relaxation * best;
+        var relaxedOpt = opt.WithAlpha(target / Math.Max(request.UnitsNeeded, 1));
+        var second = Solve(request, pool, relaxedOpt, now);
+        int duration = first.SolverDurationMs + second.SolverDurationMs;
+
+        if (second.IsFeasible)
+            return Relaxed(first, second.Selected, "RELAXED_" + second.SolverStatus, duration);
+
+        // Hầu như không xảy ra (target < best nên luôn có nghiệm). Phòng hờ:
+        // lấy K người có xác suất cao nhất.
+        var topK = eligible.OrderByDescending(e => e.Probability).Take(k).ToList();
+        return Relaxed(first, topK, "RELAXED_TOP_PROBABILITY", duration);
+    }
+
+    private static DispatchResult Relaxed(
+        DispatchResult original,
+        IReadOnlyList<ScoredCandidate> selected,
+        string status,
+        int durationMs)
+    {
+        var chosen = selected.Select(s => s.Donor.DonorId).ToHashSet();
+
+        return new DispatchResult
+        {
+            IsFeasible = false,
+            IsRelaxed = true,
+            SolverStatus = status,
+            SolverDurationMs = durationMs,
+            CandidatePoolSize = original.CandidatePoolSize,
+            EligibleCount = original.EligibleCount,
+            Selected = selected.OrderBy(s => s.Cost).ToList(),
+            NotSelected = original.NotSelected
+                .Where(s => !chosen.Contains(s.Donor.DonorId))
+                .OrderBy(s => s.Cost)
+                .ToList(),
+            ExclusionBreakdown = original.ExclusionBreakdown,
+            ExpectedUnits = selected.Sum(s => s.Probability),
+            RequiredExpectedUnits = original.RequiredExpectedUnits
         };
     }
 

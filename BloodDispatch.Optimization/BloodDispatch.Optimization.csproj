@@ -9,6 +9,8 @@
 
 	<ItemGroup>
 		<PackageReference Include="Google.OrTools" Version="9.15.6755" />
+		<PackageReference Include="Microsoft.ML" Version="6.0.0" />
+		<PackageReference Include="Microsoft.ML.FastTree" Version="6.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>

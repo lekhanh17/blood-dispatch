@@ -13,14 +13,19 @@
 // du-lieu-huan-luyen/calls.csv - dữ liệu huấn luyện mô hình dự đoán
 // xác suất phản hồi. Tắt bằng ExportTrainingData = false.
 //
-// Chế độ huấn luyện:  dotnet run -- train
+// Chế độ huấn luyện:  BloodDispatch.Simulation.exe train
 //   Đọc calls.csv, huấn luyện hồi quy logistic + FastTree, so với công
 //   thức tay, lưu mô hình vào mo-hinh/. Không chạy mô phỏng.
+//
+// Chiến lược A được chạy với nhiều mức hệ số an toàn alpha, cho cả công
+// thức tay lẫn mô hình học máy (cần mo-hinh/response-model.zip), để so
+// hai cách ước lượng ở CÙNG mức làm phiền. Kết quả: so-sanh-alpha.csv.
 // =====================================================================
 
 using System.Globalization;
 using System.Text;
 using BloodDispatch.Infrastructure.Data;
+using BloodDispatch.Optimization;
 using BloodDispatch.Simulation.Engine;
 using BloodDispatch.Simulation.Training;
 using Microsoft.EntityFrameworkCore;
@@ -51,7 +56,12 @@ const int BaseSeed = 20261020;
 
 // Ghi dữ liệu huấn luyện trong lúc mô phỏng. Không làm thay đổi kết quả
 // mô phỏng: chỉ đọc trạng thái, không rút thêm số ngẫu nhiên nào.
-const bool ExportTrainingData = true;
+// Đã có dữ liệu rồi thì để false, tránh ghi đè calls.csv bằng dữ liệu
+// lẫn cả các biến thể học máy.
+const bool ExportTrainingData = false;
+
+// So sánh thêm các biến thể A dùng mô hình học máy (cần file mô hình).
+const bool CompareMachineLearning = true;
 
 var cfg = new SimConfig { Seed = BaseSeed };
 var outputDir = Path.Combine(AppContext.BaseDirectory, "ket-qua-mo-phong");
@@ -139,12 +149,53 @@ Console.WriteLine();
 // ---------------------------------------------------------------------
 // 2. Chạy mô phỏng
 // ---------------------------------------------------------------------
-var strategies = new IDispatchStrategy[]
+var strategies = new List<IDispatchStrategy>
 {
     new MassTextStrategy(),
-    new NearestStrategy(),
-    new OptimizedStrategy()
+    new NearestStrategy()
 };
+
+// ---------------------------------------------------------------------
+// CẤU HÌNH CHỐT
+//
+// Công thức tay (A gốc) so với học máy đã hiệu chỉnh:
+//   - Học máy: alpha x 0,5, lambda 2 = 3, gọi dự phòng theo khoảng cách.
+//
+// Các thí nghiệm đã chạy để chọn cấu hình này (ghi trong báo cáo):
+//   1. Quét alpha  : x0,4 / 0,5 / 0,6 / 0,7  -> chọn x0,5
+//   2. Quét lambda 2: 2 / 3 / 4 / 6          -> chọn 3 (giảm nhóm O,
+//                     không tăng bỏ cuộc; 4 và 6 làm bỏ cuộc tăng)
+//   3. Cách gọi dự phòng: gần nhất / nới C6  -> giữ gần nhất (nới C6 làm
+//                     đáp ứng giảm 1 điểm, không giảm được nhóm O)
+// Muốn chạy lại thí nghiệm nào thì thêm dòng vào mảng dưới.
+// ---------------------------------------------------------------------
+var variants = new (string Name, bool UseMl, double AlphaScale, double? Rarity, FallbackMode Fallback)[]
+{
+    ("A-ThuatToanToiUu", false, 1.0, null, FallbackMode.Nearest),   // công thức tay
+    ("A-HocMay",         true,  0.5, 3.0,  FallbackMode.Nearest),   // học máy đã hiệu chỉnh
+};
+
+var modelPath = Path.Combine(AppContext.BaseDirectory, "mo-hinh", "response-model.zip");
+using var mlEstimator = CompareMachineLearning && File.Exists(modelPath)
+    ? new MlProbabilityEstimator(modelPath, "FastTree")
+    : null;
+
+if (mlEstimator is not null)
+    Console.WriteLine($"Đã nạp mô hình: {modelPath}");
+else if (CompareMachineLearning)
+    Console.WriteLine($"Không thấy {modelPath} - bỏ qua các biến thể học máy. Chạy chế độ train trước.");
+
+foreach (var v in variants)
+{
+    if (v.UseMl && mlEstimator is null) continue;
+    strategies.Add(new OptimizedStrategy(
+        v.Name,
+        v.UseMl ? mlEstimator : null,
+        alphaScale: v.AlphaScale,
+        rarityWeight: v.Rarity,
+        fallback: v.Fallback));
+}
+Console.WriteLine();
 
 var allMetrics = new List<StrategyMetrics>();
 var detailRows = new List<string>
@@ -245,19 +296,79 @@ Console.WriteLine($"  KẾT QUẢ MÔ PHỎNG — {cfg.Months} tháng ảo, {Rep
 Console.WriteLine("=========================================================================");
 Console.WriteLine();
 
-Console.WriteLine($"{"Chỉ số",-38}{"B1 Hàng loạt",14}{"B2 Gần nhất",14}{"A Tối ưu",14}");
-Console.WriteLine(new string('-', 80));
+// Mỗi chiến lược một dòng: nhiều biến thể alpha thì bảng ngang sẽ quá rộng.
+Console.WriteLine(
+    $"{"Chiến lược",-20}{"Đáp ứng %",13}{"Lời gọi/đv",13}{"Bỏ cuộc %",13}" +
+    $"{"O khác nhóm",13}{"TG trung vị",13}{"Tổng đv",11}{"Tổng gọi",11}");
+Console.WriteLine(new string('-', 107));
 
-PrintRow("Tỉ lệ đáp ứng đúng hạn (%)", m => m.FulfillmentRate, "F1");
-PrintRow("Tỉ lệ đáp ứng nhóm hiếm (%)", m => m.RareFulfillmentRate, "F1");
-PrintRow("Thời gian đáp ứng trung vị (phút)", m => m.MedianResolveMinutes, "F0");
-PrintRow("Số lời gọi trên mỗi đơn vị máu", m => m.CallsPerUnit, "F2");
-PrintRow("Tỉ lệ người hiến bỏ cuộc (%)", m => m.ChurnRate, "F2");
-PrintRow("Đơn vị O dùng cho bệnh nhân khác", m => m.OUnitsForNonOPatient, "F0");
+var paretoRows = new List<string>
+{
+    "ChienLuoc,CachUocLuong,HeSoAlpha,TrongSoQuyHiem,CachDuPhong,TiLeDapUng,CI95,SoLoiGoiMoiDonVi,TiLeBoCuoc,DonViOKhacNhom,ThoiGianTrungVi"
+};
+
+foreach (var st in strategies)
+{
+    var list = allMetrics.Where(m => m.Strategy == st.Name).ToList();
+    if (list.Count == 0) continue;
+
+    string Cell(Func<StrategyMetrics, double> pick, string fmt)
+    {
+        double mean = list.Average(pick);
+        double ci = 1.96 * StdDev(list.Select(pick).ToList()) / Math.Sqrt(list.Count);
+        return $"{mean.ToString(fmt, CultureInfo.InvariantCulture)} ±{ci.ToString("F1", CultureInfo.InvariantCulture)}";
+    }
+
+    Console.WriteLine(
+        $"{st.Name,-20}" +
+        $"{Cell(m => m.FulfillmentRate, "F1"),13}" +
+        $"{Cell(m => m.CallsPerUnit, "F2"),13}" +
+        $"{Cell(m => m.ChurnRate, "F2"),13}" +
+        $"{list.Average(m => m.OUnitsForNonOPatient),13:F0}" +
+        $"{list.Average(m => m.MedianResolveMinutes),13:F0}" +
+        $"{list.Average(m => m.TotalUnitsCollected),11:F0}" +
+        $"{list.Average(m => m.TotalCalls),11:F0}");
+
+    // Dữ liệu vẽ đường cong "đáp ứng theo số lời gọi" cho báo cáo
+    var opt = st as OptimizedStrategy;
+    string method = opt is null ? "DoiChung" : opt.UsesMachineLearning ? "HocMay" : "CongThuc";
+    double scale = opt?.AlphaScale ?? 0;
+    double rarity = opt?.RarityWeight ?? (opt is null ? 0 : 2.0);
+    var inv = CultureInfo.InvariantCulture;
+    paretoRows.Add(string.Join(",",
+        st.Name, method, scale.ToString(inv), rarity.ToString(inv),
+        opt is null ? "" : opt.Fallback == FallbackMode.Relaxed ? "NoiC6" : "GanNhat",
+        list.Average(m => m.FulfillmentRate).ToString("F2", inv),
+        (1.96 * StdDev(list.Select(m => m.FulfillmentRate).ToList()) / Math.Sqrt(list.Count)).ToString("F2", inv),
+        list.Average(m => m.CallsPerUnit).ToString("F3", inv),
+        list.Average(m => m.ChurnRate).ToString("F2", inv),
+        list.Average(m => m.OUnitsForNonOPatient).ToString("F1", inv),
+        list.Average(m => m.MedianResolveMinutes).ToString("F1", inv)));
+}
+
+// Chẩn đoán: bao nhiêu đợt bộ giải báo không khả thi, và bao nhiêu lời
+// gọi tới người nhóm O (cho bệnh nhân khác nhóm) rơi vào các đợt đó.
+Console.WriteLine();
+Console.WriteLine("Đợt không khả thi và lời gọi nhóm O cho bệnh nhân khác nhóm:");
+Console.WriteLine($"  {"Chiến lược",-20}{"Đợt KKT",22}{"Gọi O (tổng)",16}{"Gọi O ở đợt KKT",20}");
+foreach (var st in strategies.OfType<OptimizedStrategy>())
+{
+    double pctRounds = st.TotalRounds == 0 ? 0 : 100.0 * st.FallbackRounds / st.TotalRounds;
+    double pctO = st.TotalONonOCalls == 0 ? 0 : 100.0 * st.FallbackONonOCalls / st.TotalONonOCalls;
+    Console.WriteLine(
+        $"  {st.Name,-20}" +
+        $"{$"{st.FallbackRounds:N0}/{st.TotalRounds:N0} ({pctRounds:F1}%)",22}" +
+        $"{st.TotalONonOCalls,16:N0}" +
+        $"{$"{st.FallbackONonOCalls:N0} ({pctO:F1}%)",20}");
+}
+
+var paretoPath = Path.Combine(outputDir, "so-sanh-alpha.csv");
+await File.WriteAllLinesAsync(paretoPath, paretoRows, Encoding.UTF8);
 
 Console.WriteLine();
 Console.WriteLine($"Đã xuất: {summaryPath}");
 Console.WriteLine($"Đã xuất: {detailPath}");
+Console.WriteLine($"Đã xuất: {paretoPath}");
 if (trainingWriter is not null)
     Console.WriteLine($"Đã xuất: {trainingPath}  ({trainingWriter.Rows:N0} lời gọi)");
 Console.WriteLine();
@@ -265,22 +376,6 @@ Console.WriteLine("Hoàn tất.");
 
 
 // ---------------------------------------------------------------------
-void PrintRow(string label, Func<StrategyMetrics, double> pick, string fmt)
-{
-    var byStrategy = allMetrics.GroupBy(m => m.Strategy).ToDictionary(g => g.Key, g => g.ToList());
-
-    string Cell(string name)
-    {
-        if (!byStrategy.TryGetValue(name, out var list)) return "-";
-        double mean = list.Average(pick);
-        double sd = StdDev(list.Select(pick).ToList());
-        double ci = 1.96 * sd / Math.Sqrt(list.Count);
-        return $"{mean.ToString(fmt, CultureInfo.InvariantCulture)} ±{ci.ToString("F1", CultureInfo.InvariantCulture)}";
-    }
-
-    Console.WriteLine($"{label,-38}{Cell("B1-NhanTinHangLoat"),14}{Cell("B2-GoiNguoiGanNhat"),14}{Cell("A-ThuatToanToiUu"),14}");
-}
-
 // Khoảng cách trên mặt cầu giữa hai tọa độ (vĩ độ, kinh độ), đơn vị mét.
 // Sai khác với STDistance của SQL Server (tính trên ellipsoid) dưới 0,5%.
 static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)

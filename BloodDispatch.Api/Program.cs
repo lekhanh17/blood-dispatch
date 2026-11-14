@@ -88,6 +88,17 @@ builder.Services.AddSingleton(_ => mlEnabled
     ? new DispatchSolver(new MlProbabilityEstimator(modelFullPath!, "FastTree"))
     : new DispatchSolver());
 
+// Hieu chinh alpha va trong so do quy hiem - CHI ap dung khi dung hoc may.
+// Xac suat hoc may trung thuc (cong thuc tay thoi phong ~2,2 lan) nen giu
+// nguyen alpha se lam bo giai goi qua nhieu nguoi. Gia tri mac dinh 0,5 va 3
+// chot tu mo phong; doi trong appsettings.json neu can thu nghiem.
+var tuning = mlEnabled
+    ? new SolverTuning(
+        builder.Configuration.GetValue("Prediction:AlphaScale", SolverTuning.MachineLearning.AlphaScale),
+        builder.Configuration.GetValue("Prediction:RarityWeight", SolverTuning.MachineLearning.RarityWeight!.Value))
+    : SolverTuning.Default;
+builder.Services.AddSingleton(tuning);
+
 // Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
 builder.Services.AddScoped<DispatchService>();
 builder.Services.AddScoped<TokenService>();
@@ -205,7 +216,9 @@ else
         firebaseKeyPath ?? "(chua cau hinh Firebase:CredentialPath)");
 
 if (mlEnabled)
-    app.Logger.LogInformation("Xac suat phan hoi: mo hinh hoc may ({Path})", modelFullPath);
+    app.Logger.LogInformation(
+        "Xac suat phan hoi: mo hinh hoc may ({Path}), he so alpha x{Alpha}, trong so quy hiem {Rarity}",
+        modelFullPath, tuning.AlphaScale, tuning.EffectiveRarityWeight);
 else
     app.Logger.LogWarning(
         "Xac suat phan hoi: cong thuc tay - khong thay file mo hinh '{Path}'",

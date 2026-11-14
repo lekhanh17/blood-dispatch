@@ -31,6 +31,7 @@ public sealed class DispatchService
 {
     private readonly AppDbContext _db;
     private readonly DispatchSolver _solver;
+    private readonly SolverTuning _tuning;
     private readonly INotificationSender _notifier;
     private readonly ILogger<DispatchService> _logger;
 
@@ -60,11 +61,13 @@ public sealed class DispatchService
     public DispatchService(
         AppDbContext db,
         DispatchSolver solver,
+        SolverTuning tuning,
         INotificationSender notifier,
         ILogger<DispatchService> logger)
     {
         _db = db;
         _solver = solver;
+        _tuning = tuning;
         _notifier = notifier;
         _logger = logger;
     }
@@ -237,7 +240,9 @@ public sealed class DispatchService
 
             if (pool.Count == 0) continue;
 
-            var options = SolverOptions.ForPriority(request.Priority, sameGroupOnly);
+            // Hieu chinh alpha / trong so quy hiem theo cach uoc luong xac suat
+            // (xem SolverTuning). Cong thuc tay: khong doi gi.
+            var options = _tuning.Apply(SolverOptions.ForPriority(request.Priority, sameGroupOnly));
             var attempt = _solver.Solve(solverInput, pool, options, now);
 
             _logger.LogInformation(
@@ -334,7 +339,8 @@ public sealed class DispatchService
             Id = Guid.NewGuid(),
             CallRoundId = callRound.Id,
             CreatedAt = now,
-            PayloadJson = BuildDecisionPayload(result, usedLevel, usedText, remaining)
+            PayloadJson = BuildDecisionPayload(result, usedLevel, usedText, remaining,
+                _solver.EstimatorName, _tuning)
         };
 
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
@@ -731,13 +737,21 @@ public sealed class DispatchService
     /// phai phan mem quan ly: moi quyet dinh deu giai thich duoc.
     /// </summary>
     private static string BuildDecisionPayload(
-        DispatchResult result, int level, string levelText, int unitsRemaining)
+        DispatchResult result, int level, string levelText, int unitsRemaining,
+        string estimatorName, SolverTuning tuning)
     {
         var payload = new
         {
             escalationLevel = level,
             escalationText = levelText,
             unitsRemaining,
+
+            // Cau hinh dang dung - de truy vet quyet dinh duoc dua ra boi
+            // cong thuc tay hay mo hinh hoc may, voi tham so nao.
+            estimator = estimatorName,
+            alphaScale = tuning.AlphaScale,
+            rarityWeight = tuning.EffectiveRarityWeight,
+
             solverStatus = result.SolverStatus,
             solverDurationMs = result.SolverDurationMs,
             candidatePoolSize = result.CandidatePoolSize,

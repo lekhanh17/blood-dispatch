@@ -105,31 +105,73 @@ public sealed class DispatchService
             };
 
         // -------------------------------------------------------------
-        // BUOC 0 - ton kho tai cho. Khong lam phien ai neu kho con du.
+        // BUOC 0 - ton kho tai cho. Lay TRUOC tu kho, chi goi nguoi hien
+        // cho phan con thieu.
+        //
+        // Ban cu: kho du thi lay het, kho thieu thi BO QUA kho va goi nguoi
+        // cho toan bo so don vi. Vi du kho con 5, can 10 -> goi 21 nguoi cho
+        // 10 don vi trong khi chi can goi cho 5. Lam phien gap doi khong can thiet.
+        //
+        // Mau trong kho duoc giao ngay cho benh nhan nay, ke ca khi sau do
+        // khong goi du nguoi hien: phan da lay van dung duoc, phan thieu
+        // chuyen sang dieu phoi lien vien nhu binh thuong.
         // -------------------------------------------------------------
         var stock = await _db.BloodInventories.FirstOrDefaultAsync(
             i => i.HospitalId == request.HospitalId
               && i.BloodGroup == request.BloodGroup
               && i.RhFactor == request.RhFactor, ct);
 
-        if (stock is not null && stock.UnitsAvailable >= remaining)
+        int fromStock = stock is null ? 0 : Math.Min(Math.Max(stock.UnitsAvailable, 0), remaining);
+
+        if (fromStock > 0)
         {
-            stock.UnitsAvailable -= remaining;
+            stock!.UnitsAvailable -= fromStock;
             stock.UpdatedAt = now;
 
-            request.UnitsFulfilled = request.UnitsNeeded;
-            request.Status = RequestStatus.Fulfilled;
-            request.ClosedAt = now;
+            request.UnitsFulfilled += fromStock;
+            remaining -= fromStock;
 
-            await _db.SaveChangesAsync(ct);
+            // Chi dong yeu cau khi mau DA CO THAT du so can. Neu con nguoi
+            // dang tren duong den thi de mo, cho dieu phoi vien xac nhan.
+            if (request.UnitsFulfilled >= request.UnitsNeeded)
+            {
+                request.Status = RequestStatus.Fulfilled;
+                request.ClosedAt = now;
+            }
 
+            // Kho bu du phan con thieu: huy cac loi goi cu con dang cho de
+            // khong ai den thua. Ghi kho va huy loi goi trong MOT giao dich.
+            await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+            {
+                await _db.SaveChangesAsync(ct);
+
+                if (remaining <= 0)
+                    await ExpireOtherPendingAsync(request.Id, Guid.Empty, ct);
+
+                await tx.CommitAsync(ct);
+            }
+
+            _logger.LogInformation(
+                "Yeu cau {RequestId}: lay {Units} don vi tu kho, con thieu {Remaining}",
+                requestId, fromStock, remaining);
+        }
+
+        // Ghi chu ve kho, ghep vao thong bao tra ve cho dieu phoi vien
+        string stockNote = fromStock > 0
+            ? $"Da lay {fromStock} don vi tu kho benh vien. "
+            : string.Empty;
+
+        if (remaining <= 0)
+        {
             return new DispatchResponseDto
             {
                 ServedFromInventory = true,
                 IsFeasible = true,
                 EscalationLevel = 0,
                 EscalationText = "Ton kho tai cho",
-                Message = $"Kho benh vien con du {remaining} don vi. Khong can goi nguoi hien."
+                Message = onTheWay > 0
+                    ? stockNote + $"Cung voi {onTheWay} nguoi dang den la du. Khong can goi them nguoi hien."
+                    : stockNote + "Kho du mau. Khong can goi nguoi hien."
             };
         }
 
@@ -263,7 +305,7 @@ public sealed class DispatchService
                 IsFeasible = false,
                 EscalationLevel = Ladder[^1].Level,
                 EscalationText = "Da mo rong toi da",
-                Message = "Khong co nguoi hien nao trong ban kinh 50 km.",
+                Message = stockNote + "Khong co nguoi hien nao trong ban kinh 50 km.",
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct)
             };
 
@@ -288,7 +330,7 @@ public sealed class DispatchService
                 RequiredExpectedUnits = result.RequiredExpectedUnits,
                 ExclusionBreakdown = BuildBreakdown(result.ExclusionBreakdown),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct),
-                Message = "Khong du nguoi hien dap ung duoc yeu cau nay. "
+                Message = stockNote + "Khong du nguoi hien dap ung duoc yeu cau nay. "
                         + "Can chuyen sang dieu phoi lien vien."
             };
         }
@@ -381,6 +423,9 @@ public sealed class DispatchService
             ExpectedUnits = Math.Round(result.ExpectedUnits, 2),
             RequiredExpectedUnits = Math.Round(result.RequiredExpectedUnits, 2),
             TotalCost = Math.Round(result.TotalCost, 2),
+            Message = fromStock > 0
+                ? stockNote + $"Goi nguoi hien cho {remaining} don vi con thieu."
+                : null,
             Selected = result.Selected.Select(s => new SelectedDonorDto
             {
                 DonorId = s.Donor.DonorId,

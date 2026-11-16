@@ -10,6 +10,7 @@ import '../providers/account_provider.dart';
 import '../providers/detail_provider.dart';
 import '../providers/request_provider.dart';
 import 'create_request_screen.dart';
+import 'inventory_screen.dart';
 import 'profile_screen.dart';
 import 'request_detail_screen.dart';
 
@@ -49,6 +50,15 @@ class RequestListScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          // Kho mau cua benh vien - he thong lay mau tu day truoc khi goi nguoi
+          CircleIconButton(
+            icon: Icons.inventory_2_outlined,
+            tooltip: 'Kho máu',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const InventoryScreen()),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
           CircleIconButton(
             icon: Icons.refresh,
             tooltip: 'Tải lại',

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../core/auto_refresh.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/models.dart';
@@ -36,7 +37,34 @@ class RequestDetailScreen extends ConsumerWidget {
     final AsyncValue<RequestDetail> detail =
         ref.watch(requestDetailProvider(requestId));
 
-    return Scaffold(
+    // Co nguoi MOI nhan loi (so voi lan tai truoc) -> bao ngay cho dieu
+    // phoi vien, ke ca khi ho dang cuon o cuoi man hinh.
+    ref.listen<AsyncValue<RequestDetail>>(requestDetailProvider(requestId),
+        (AsyncValue<RequestDetail>? prev, AsyncValue<RequestDetail> next) {
+      if (prev == null || !prev.hasValue || !next.hasValue) return;
+
+      final Set<String> before = {
+        for (final CallItem c in prev.requireValue.awaitingConfirmation) c.id,
+      };
+      final List<CallItem> fresh = next.requireValue.awaitingConfirmation
+          .where((CallItem c) => !before.contains(c.id))
+          .toList();
+      if (fresh.isEmpty) return;
+
+      final String names = fresh.map((CallItem c) => c.nameToShow).join(', ');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(fresh.length == 1
+              ? '$names vừa nhận lời và đang đến bệnh viện'
+              : '${fresh.length} người vừa nhận lời: $names'),
+        ),
+      );
+    });
+
+    // Tu tai lai moi 10 giay de thay nguoi hien vua nhan loi
+    return AutoRefresh(
+      onTick: () => ref.invalidate(requestDetailProvider(requestId)),
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('Chi tiết yêu cầu'),
         actions: [
@@ -85,6 +113,7 @@ class RequestDetailScreen extends ConsumerWidget {
                 ),
               ),
         orElse: () => null,
+      ),
       ),
     );
   }

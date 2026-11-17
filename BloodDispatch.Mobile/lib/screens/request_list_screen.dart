@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../core/auto_refresh.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/account.dart';
@@ -38,7 +39,10 @@ class RequestListScreen extends ConsumerWidget {
         ref.watch(openRequestsProvider);
     final AsyncValue<Account> account = ref.watch(accountProvider);
 
-    return Scaffold(
+    // Tu tai lai moi 10 giay: so "dong y" tren tung the tu cap nhat
+    return AutoRefresh(
+      onTick: () => ref.invalidate(openRequestsProvider),
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: AppSpacing.lg,
         title: Row(
@@ -173,6 +177,7 @@ class RequestListScreen extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

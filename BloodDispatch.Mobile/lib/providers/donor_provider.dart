@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/api_client.dart';
 import '../models/donor.dart';
+import '../models/donor_home.dart';
 import 'auth_provider.dart';
 
 // =====================================================================
@@ -21,6 +22,15 @@ class DonorRepository {
       throw Exception(readErrorMessage(res, 'Không tải được hồ sơ người hiến'));
     }
     return DonorProfile.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Trang chu: the QR, benh vien dang thieu mau, thanh tich, tuong thich.
+  Future<DonorHome> fetchHome() async {
+    final res = await _dio.get('/donors/me/home');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được trang chủ'));
+    }
+    return DonorHome.fromJson(res.data as Map<String, dynamic>);
   }
 
   Future<void> setAvailability(bool isAvailable) async {
@@ -96,4 +106,9 @@ final pendingCallsProvider = FutureProvider<List<PendingCall>>((ref) {
 final callHistoryProvider = FutureProvider<List<CallHistoryEntry>>((ref) {
   ref.watch(authProvider.select((AuthState s) => s.user?.userId));
   return ref.watch(donorRepositoryProvider).fetchHistory();
+});
+
+final donorHomeProvider = FutureProvider<DonorHome>((ref) {
+  ref.watch(authProvider.select((AuthState s) => s.user?.userId));
+  return ref.watch(donorRepositoryProvider).fetchHome();
 });

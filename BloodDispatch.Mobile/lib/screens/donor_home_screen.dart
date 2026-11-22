@@ -10,14 +10,15 @@ import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../providers/donor_provider.dart';
 import 'donor_calls_tab.dart';
+import 'donor_dashboard_tab.dart';
 import 'donor_history_tab.dart';
 import 'donor_profile_tab.dart';
 
 // =====================================================================
 // MAN HINH CHINH CUA NGUOI HIEN
 //
-// Ba the duoi day: Loi goi, Lich su, Ho so. Dung IndexedStack de chuyen
-// the khong mat vi tri cuon va khong tai lai du lieu.
+// Bon the duoi day: Trang chu, Loi goi, Lich su, Ho so. Dung IndexedStack
+// de chuyen the khong mat vi tri cuon va khong tai lai du lieu.
 //
 // Thong bao day: vao man nay la dang ky may nhan thong bao.
 //   - App dang mo, co loi goi moi -> tai lai danh sach + thanh bao "Xem"
@@ -32,7 +33,12 @@ class DonorHomeScreen extends ConsumerStatefulWidget {
 }
 
 class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
-  int _tab = 0;
+  // Thu tu cac the o thanh duoi
+  static const int _tabHome = 0;
+  static const int _tabCalls = 1;
+  static const int _tabHistory = 2;
+
+  int _tab = _tabHome;
 
   StreamSubscription<RemoteMessage>? _foregroundSub;
   StreamSubscription<RemoteMessage>? _openedSub;
@@ -92,7 +98,7 @@ class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
       Navigator.of(context).popUntil((Route<dynamic> r) => r == self);
     }
 
-    setState(() => _tab = 0);
+    setState(() => _tab = _tabCalls);
     ref.invalidate(pendingCallsProvider);
   }
 
@@ -100,6 +106,7 @@ class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
     ref.invalidate(pendingCallsProvider);
     ref.invalidate(callHistoryProvider);
     ref.invalidate(donorProfileProvider);
+    ref.invalidate(donorHomeProvider);
   }
 
   @override
@@ -133,10 +140,14 @@ class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
 
       body: IndexedStack(
         index: _tab,
-        children: const [
-          DonorCallsTab(),
-          DonorHistoryTab(),
-          DonorProfileTab(),
+        children: [
+          DonorDashboardTab(
+            onOpenCalls: () => setState(() => _tab = _tabCalls),
+            onOpenHistory: () => setState(() => _tab = _tabHistory),
+          ),
+          const DonorCallsTab(),
+          const DonorHistoryTab(),
+          const DonorProfileTab(),
         ],
       ),
 
@@ -153,6 +164,11 @@ class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
           indicatorColor: AppColors.surfaceCard,
           height: 68,
           destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Trang chủ',
+            ),
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: pending > 0,

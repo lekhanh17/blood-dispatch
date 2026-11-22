@@ -10,6 +10,7 @@ import '../models/round.dart';
 import '../providers/detail_provider.dart';
 import '../providers/request_provider.dart';
 import 'dispatch_result_screen.dart';
+import 'qr_scan_screen.dart';
 
 // =====================================================================
 // CHI TIET YEU CAU - trung tam theo doi mot ca dieu phoi.
@@ -393,6 +394,33 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
     }
   }
 
+  /// Quet ma QR tren "The nguoi hien mau" -> tim dung nguoi trong danh
+  /// sach dang den -> hoi xac nhan "Da hien" nhu khi bam nut.
+  Future<void> _scan() async {
+    final String? donorId = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrScanScreen()),
+    );
+    if (donorId == null || !mounted) return;
+
+    CallItem? match;
+    for (final CallItem c in widget.calls) {
+      if (c.donorId.toLowerCase() == donorId.toLowerCase()) {
+        match = c;
+        break;
+      }
+    }
+
+    if (match == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Người này không có trong danh sách đang đến của '
+            'yêu cầu này.'),
+      ));
+      return;
+    }
+
+    await _act(match, donated: true);
+  }
+
   Future<bool> _confirm({
     required String title,
     required String message,
@@ -450,8 +478,17 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
           ),
           const SizedBox(height: AppSpacing.xxs),
           Text(
-            'Bấm "Đã hiến" khi người hiến đến và hiến xong.',
+            'Bấm "Đã hiến" khi người hiến đến và hiến xong, hoặc quét mã QR '
+            'trên thẻ người hiến.',
             style: AppText.captionSm.copyWith(color: AppColors.successDeep),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: 'Quét mã QR người hiến',
+            icon: Icons.qr_code_scanner,
+            variant: AppButtonVariant.secondary,
+            expand: true,
+            onPressed: _busyCallId != null ? null : _scan,
           ),
           const SizedBox(height: AppSpacing.md),
 

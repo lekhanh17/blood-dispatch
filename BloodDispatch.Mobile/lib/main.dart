@@ -5,9 +5,9 @@ import 'core/design_tokens.dart';
 import 'core/push_service.dart';
 import 'core/theme.dart';
 import 'providers/auth_provider.dart';
+import 'screens/dispatcher_home_screen.dart';
 import 'screens/donor_home_screen.dart';
 import 'screens/login_screen.dart';
-import 'screens/request_list_screen.dart';
 
 Future<void> main() async {
   // Bat buoc truoc moi lenh goi plugin (Firebase) khi main la ham async
@@ -37,7 +37,7 @@ class BloodDispatchApp extends StatelessWidget {
 // =====================================================================
 // Cong vao: chua dang nhap thi ra man dang nhap, da dang nhap thi chia
 // theo vai tro:
-//   - Dispatcher / Admin -> danh sach yeu cau mau
+//   - Dispatcher / Admin -> trang chu dieu phoi vien (3 the)
 //   - chi co vai tro Donor -> man hinh nguoi hien
 // Dieu phoi vien dong thoi la nguoi hien van mo duoc giao dien nguoi
 // hien tu man Tai khoan ("Xem voi vai tro nguoi hien").
@@ -59,7 +59,7 @@ class AuthGate extends ConsumerWidget {
       AuthStatus.unknown => const _SplashScreen(),
       AuthStatus.signedOut => const LoginScreen(),
       AuthStatus.signedIn => (auth.user?.isDispatcher ?? true)
-          ? const RequestListScreen()
+          ? const DispatcherHomeScreen()
           : const DonorHomeScreen(),
     };
   }

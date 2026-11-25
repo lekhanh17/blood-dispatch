@@ -133,7 +133,14 @@ class _DonorCard extends StatelessWidget {
       progress = progress.clamp(0.0, 1.0);
     }
 
-    final String statusText = !p.healthEligible
+    final DateTime? deferred = home.deferredUntil;
+    // Dang tam hoan theo tu khai suc khoe: thanh tien do ve 0
+    if (deferred != null) progress = 0;
+
+    final String statusText = deferred != null
+        ? 'Tạm hoãn hiến máu đến ${df.format(deferred.toLocal())} '
+            '(theo khai báo sức khỏe)'
+        : !p.healthEligible
         ? 'Tạm thời chưa đủ điều kiện sức khỏe'
         : p.eligibleNow
             ? 'Bạn có thể hiến máu ngay'

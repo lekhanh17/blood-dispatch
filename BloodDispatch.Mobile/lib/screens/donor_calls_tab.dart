@@ -8,6 +8,7 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../providers/donor_provider.dart';
+import 'health_check_screen.dart';
 
 // =====================================================================
 // THE "LOI GOI" - noi nguoi hien nhan va tra loi loi goi khan cap.
@@ -62,14 +63,31 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
 
     if (confirmed != true || !mounted) return;
 
+    // Dong y thi phai tu khai suc khoe truoc (Thong tu 26/2013/TT-BYT).
+    // Bam quay lai o man khai bao = huy, loi goi van cho.
+    List<String>? healthYes;
+    if (accept) {
+      healthYes = await Navigator.of(context).push<List<String>>(
+        MaterialPageRoute(
+          builder: (_) => HealthCheckScreen(hospitalName: call.hospitalName),
+        ),
+      );
+      if (healthYes == null || !mounted) return;
+    }
+
     setState(() => _busy.add(call.id));
 
     String message;
     try {
-      await ref.read(donorRepositoryProvider).respond(call.id, accept);
-      message = accept
-          ? 'Cảm ơn bạn! ${call.hospitalName} đang chờ bạn.'
-          : 'Đã từ chối. Điều phối viên sẽ tìm người khác.';
+      await ref
+          .read(donorRepositoryProvider)
+          .respond(call.id, accept, healthYes: healthYes);
+      message = !accept
+          ? 'Đã từ chối. Điều phối viên sẽ tìm người khác.'
+          : healthYes!.isEmpty
+              ? 'Cảm ơn bạn! ${call.hospitalName} đang chờ bạn.'
+              : 'Đã ghi nhận khai báo. Lần này bạn không cần đến, '
+                  'hệ thống tạm không gọi bạn trong thời gian cần hoãn.';
     } catch (e) {
       message = e.toString().replaceFirst('Exception: ', '');
     }
@@ -82,6 +100,7 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
     ref.invalidate(pendingCallsProvider);
     ref.invalidate(callHistoryProvider);
     ref.invalidate(donorProfileProvider);
+    ref.invalidate(donorHomeProvider);
   }
 
   // -------------------------------------------------------------------

@@ -65,6 +65,7 @@ class CallItem {
         'Declined' => 'Từ chối',
         'Expired' => 'Hết hạn',
         'Snoozed' => 'Để sau',
+        'HealthDeferred' => 'Tạm hoãn (sức khỏe)',
         _ => 'Đang chờ',
       };
 

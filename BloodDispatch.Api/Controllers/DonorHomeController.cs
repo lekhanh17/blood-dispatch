@@ -59,7 +59,7 @@ public sealed class DonorHomeController : ControllerBase
 
         var donor = await _db.Donors
             .Where(d => d.UserId == userId)
-            .Select(d => new { d.Id, d.BloodGroup, d.RhFactor, d.Location })
+            .Select(d => new { d.Id, d.BloodGroup, d.RhFactor, d.Location, d.DeferredUntil })
             .FirstOrDefaultAsync(ct);
 
         if (donor is null)
@@ -188,6 +188,7 @@ public sealed class DonorHomeController : ControllerBase
         {
             DonorId = donor.Id,
             QrPayload = $"BLOODDISPATCH:DONOR:{donor.Id}",
+            DeferredUntil = donor.DeferredUntil is { } until && until > DateTimeOffset.Now ? until : null,
             Achievements = achievements,
             Compatibility = compatibility,
             Shortages = shortages,

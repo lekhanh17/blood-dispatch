@@ -156,6 +156,7 @@ class CallHistoryEntry {
         'Declined' => 'Đã từ chối',
         'Expired' => 'Hết hạn',
         'Snoozed' => 'Để sau',
+        'HealthDeferred' => 'Tạm hoãn (sức khỏe)',
         _ => 'Đang chờ',
       };
 

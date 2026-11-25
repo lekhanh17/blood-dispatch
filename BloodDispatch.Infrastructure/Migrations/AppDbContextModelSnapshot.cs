@@ -298,6 +298,9 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<DateOnly>("DateOfBirth")
                         .HasColumnType("date");
 
+                    b.Property<DateTimeOffset?>("DeferredUntil")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<int>("Gender")
                         .HasColumnType("int");
 

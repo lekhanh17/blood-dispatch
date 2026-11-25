@@ -192,6 +192,7 @@ public sealed class DispatchService
                 d.WeightKg,
                 d.IsAvailable,
                 d.HealthEligible,
+                d.DeferredUntil,
                 d.LastDonationDate,
                 Meters = d.Location.Distance(hospitalLocation),
                 // Lay nguyen doi tuong Point roi doc X / Y trong bo nho.
@@ -244,7 +245,10 @@ public sealed class DispatchService
                     WeeksSinceLastDonation = WeeksSince(d.LastDonationDate, today),
                     RecentCallCount = recentCounts.GetValueOrDefault(d.Id, 0),
                     IsAvailable = d.IsAvailable,
-                    HealthEligible = d.HealthEligible,
+                    // Dang tam hoan theo tu khai suc khoe -> coi nhu chua du
+                    // dieu kien suc khoe (rang buoc C4), bo giai tu loai.
+                    HealthEligible = d.HealthEligible
+                                  && !(d.DeferredUntil is { } until && until > now),
                     Age = CalculateAge(d.DateOfBirth, today),
                     WeightKg = d.WeightKg,
                     History = histories.GetValueOrDefault(d.Id)
@@ -455,7 +459,8 @@ public sealed class DispatchService
     // (ConfirmDonationAsync).
     // -----------------------------------------------------------------
     public async Task<BloodRequestDto> RespondAsync(
-        Guid callId, bool accept, Guid? callerDonorId = null, CancellationToken ct = default)
+        Guid callId, bool accept, Guid? callerDonorId = null,
+        IReadOnlyCollection<string>? healthYes = null, CancellationToken ct = default)
     {
         var now = DateTimeOffset.Now;
 
@@ -497,6 +502,37 @@ public sealed class DispatchService
             call.ResponseStatus = CallResponseStatus.Declined;
             call.RespondedAt = now;
             await _db.SaveChangesAsync(ct);
+            return await GetRequestAsync(request.Id, ct);
+        }
+
+        // -------------------------------------------------------------
+        // Tu khai suc khoe (Thong tu 26/2013/TT-BYT, Dieu 4 va Dieu 5).
+        // Khong dat -> khong cho den, tam hoan nguoi hien, khong tinh la
+        // "tu choi" (khong phai hanh vi, mo hinh hoc may cung bo qua).
+        // -------------------------------------------------------------
+        var screening = HealthScreening.Evaluate(healthYes ?? Array.Empty<string>());
+        if (!screening.Passed)
+        {
+            call.ResponseStatus = CallResponseStatus.HealthDeferred;
+            call.RespondedAt = now;
+
+            var donor = await _db.Donors.FirstAsync(d => d.Id == call.DonorId, ct);
+            if (screening.DeferralDays is { } days)
+            {
+                var until = now.AddDays(days);
+                if (donor.DeferredUntil is null || donor.DeferredUntil < until)
+                    donor.DeferredUntil = until;
+            }
+            if (screening.TurnOffAvailability)
+                donor.IsAvailable = false;
+            donor.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+
+            _logger.LogInformation(
+                "Loi goi {CallId}: nguoi hien tu khai suc khoe khong dat, tam hoan {Days} ngay",
+                callId, screening.DeferralDays);
+
             return await GetRequestAsync(request.Id, ct);
         }
 
@@ -705,7 +741,9 @@ public sealed class DispatchService
 
         foreach (var g in rows.GroupBy(r => r.DonorId))
         {
-            var answered = g.Where(r => r.ResponseStatus != CallResponseStatus.Pending)
+            // HealthDeferred khong phai hanh vi nhan / tu choi -> bo qua
+            var answered = g.Where(r => r.ResponseStatus != CallResponseStatus.Pending
+                                     && r.ResponseStatus != CallResponseStatus.HealthDeferred)
                             .OrderByDescending(r => r.SentAt)
                             .ToList();
 

@@ -19,6 +19,9 @@ class DonorHome {
   final List<HospitalShortage> shortages;
   final double shortageRadiusKm;
 
+  /// Tam hoan hien mau theo tu khai suc khoe. Null = khong bi hoan.
+  final DateTime? deferredUntil;
+
   const DonorHome({
     required this.donorId,
     required this.qrPayload,
@@ -26,6 +29,7 @@ class DonorHome {
     required this.compatibility,
     required this.shortages,
     required this.shortageRadiusKm,
+    this.deferredUntil,
   });
 
   factory DonorHome.fromJson(Map<String, dynamic> j) => DonorHome(
@@ -39,6 +43,7 @@ class DonorHome {
             .map((e) => HospitalShortage.fromJson(e as Map<String, dynamic>))
             .toList(),
         shortageRadiusKm: (j['shortageRadiusKm'] as num?)?.toDouble() ?? 30,
+        deferredUntil: _date(j['deferredUntil']),
       );
 }
 
@@ -153,4 +158,4 @@ class HospitalShortage {
     ];
     return parts.join(' · ');
   }
-} 
+}

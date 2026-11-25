@@ -88,6 +88,7 @@ class _HistoryCard extends StatelessWidget {
       'NoShow' => (AppColors.secondaryBg, AppColors.body),
       'Declined' => (AppColors.secondaryBg, AppColors.body),
       'Expired' => (AppColors.secondaryBg, AppColors.ash),
+      'HealthDeferred' => (AppColors.secondaryBg, AppColors.body),
       _ => (AppColors.canvas, AppColors.mute),
     };
 

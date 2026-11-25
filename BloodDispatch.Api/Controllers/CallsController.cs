@@ -107,18 +107,40 @@ public sealed class CallsController : ControllerBase
     }
 
     // -----------------------------------------------------------------
-    /// <summary>Nguoi hien bam Dong y hoac Tu choi.</summary>
+    /// <summary>
+    /// Cau hoi tu khai suc khoe hien truoc khi nguoi hien nhan loi.
+    /// Danh sach nam o may chu (HealthScreening) de thoi gian tam hoan
+    /// duoc ap dung o may chu, ung dung chi hien thi.
+    /// </summary>
+    [HttpGet("health-questions")]
+    public ActionResult<List<HealthQuestionDto>> GetHealthQuestions()
+        => Ok(HealthScreening.Questions.Select(q => new HealthQuestionDto
+        {
+            Id = q.Id,
+            Text = q.Text,
+            DeferralDays = q.DeferralDays,
+            LegalReference = q.LegalReference
+        }).ToList());
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Nguoi hien bam Dong y hoac Tu choi. Dong y thi phai gui kem cau tra
+    /// loi tu khai suc khoe (HealthYes, rong neu "Khong" het).
+    /// </summary>
     [HttpPost("{id:guid}/respond")]
     public async Task<ActionResult<BloodRequestDto>> Respond(
-        Guid id, [FromBody] RespondDto dto, CancellationToken ct)
+        Guid id, [FromBody] RespondRequestDto dto, CancellationToken ct)
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
             return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
 
+        if (dto.Accept && dto.HealthYes is null)
+            return BadRequest(new { message = "Can tra loi phan tu khai suc khoe truoc khi nhan loi." });
+
         try
         {
-            return Ok(await _dispatch.RespondAsync(id, dto.Accept, donorId, ct));
+            return Ok(await _dispatch.RespondAsync(id, dto.Accept, donorId, dto.HealthYes, ct));
         }
         catch (KeyNotFoundException e)
         {

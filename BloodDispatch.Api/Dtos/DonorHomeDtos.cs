@@ -23,6 +23,12 @@ public sealed class DonorHomeDto
     public BloodCompatibilityDto Compatibility { get; set; } = new();
     public List<HospitalShortageDto> Shortages { get; set; } = new();
 
+    /// <summary>
+    /// Tam hoan hien mau theo tu khai suc khoe den thoi diem nay.
+    /// Null hoac da qua = khong bi hoan.
+    /// </summary>
+    public DateTimeOffset? DeferredUntil { get; set; }
+
     /// <summary>Ban kinh tim benh vien thieu mau, de man hinh ghi ro.</summary>
     public double ShortageRadiusKm { get; set; }
 }

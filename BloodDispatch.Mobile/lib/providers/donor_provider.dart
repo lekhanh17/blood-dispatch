@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
 import '../models/donor.dart';
 import '../models/donor_home.dart';
+import '../models/health_question.dart';
 import 'auth_provider.dart';
 
 // =====================================================================
@@ -79,11 +80,28 @@ class DonorRepository {
         .toList();
   }
 
+  /// Cau hoi tu khai suc khoe hien truoc khi nhan loi.
+  Future<List<HealthQuestion>> fetchHealthQuestions() async {
+    final res = await _dio.get('/calls/health-questions');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được câu hỏi sức khỏe'));
+    }
+    return (res.data as List)
+        .map((e) => HealthQuestion.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   /// Dong y hoac tu choi. May chu tra 409 kem thong bao neu loi goi da
   /// het han, da tra loi roi, hoac yeu cau mau da du.
-  Future<void> respond(String callId, bool accept) async {
+  ///
+  /// [healthYes]: ma cac cau tu khai tra loi "Co" - BAT BUOC khi dong y
+  /// (danh sach rong neu "Khong" het). Co cau "Co" thi may chu ghi la tam
+  /// hoan vi suc khoe, nguoi hien khong can den.
+  Future<void> respond(String callId, bool accept,
+      {List<String>? healthYes}) async {
     final res = await _dio.post('/calls/$callId/respond', data: {
       'accept': accept,
+      if (accept) 'healthYes': healthYes ?? <String>[],
     });
     if (res.statusCode != 200) {
       throw Exception(readErrorMessage(res, 'Không gửi được phản hồi'));
@@ -111,4 +129,9 @@ final callHistoryProvider = FutureProvider<List<CallHistoryEntry>>((ref) {
 final donorHomeProvider = FutureProvider<DonorHome>((ref) {
   ref.watch(authProvider.select((AuthState s) => s.user?.userId));
   return ref.watch(donorRepositoryProvider).fetchHome();
+});
+
+/// Bo cau hoi it thay doi - tai mot lan, giu trong suot phien.
+final healthQuestionsProvider = FutureProvider<List<HealthQuestion>>((ref) {
+  return ref.watch(donorRepositoryProvider).fetchHealthQuestions();
 });

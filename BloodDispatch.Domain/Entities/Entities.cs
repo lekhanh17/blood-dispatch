@@ -19,6 +19,14 @@ public class Donor
 
     public bool IsAvailable { get; set; } = true;
     public bool HealthEligible { get; set; } = true;
+
+    /// <summary>
+    /// Tam hoan hien mau theo tu khai suc khoe (Thong tu 26/2013/TT-BYT,
+    /// Dieu 5) den thoi diem nay. Null = khong bi hoan. Bo giai coi nguoi
+    /// dang tam hoan la chua du dieu kien suc khoe (rang buoc C4).
+    /// </summary>
+    public DateTimeOffset? DeferredUntil { get; set; }
+
     public DateOnly? LastDonationDate { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

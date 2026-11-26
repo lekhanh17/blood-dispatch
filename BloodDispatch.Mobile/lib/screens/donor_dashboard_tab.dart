@@ -8,6 +8,8 @@ import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../models/donor_home.dart';
 import '../providers/donor_provider.dart';
+import 'donor_banners.dart';
+import 'donation_rules_screen.dart';
 import 'donor_card_screen.dart';
 
 // =====================================================================
@@ -16,6 +18,7 @@ import 'donor_card_screen.dart';
 // Tu tren xuong:
 //   1. The nguoi hien mau  - ten, nhom mau, dem nguoc 84 ngay, nut ma QR
 //   2. Loi tat             - Ma QR / Loi goi / Lich su
+//   2b. Banner             - sinh tu du lieu cua nguoi hien (donor_banners.dart)
 //   3. Dang can mau gan ban - benh vien trong 30 km thieu nhom minh cho duoc
 //   4. Thanh tich          - so lan hien, tong ml, so ca da giup, huy hieu
 //   5. Nhom mau cua toi    - cho duoc ai, nhan duoc tu ai
@@ -23,7 +26,7 @@ import 'donor_card_screen.dart';
 // Du lieu: donorProfileProvider (ho so) + donorHomeProvider (4 phan con lai).
 // =====================================================================
 
-class DonorDashboardTab extends ConsumerWidget {
+class DonorDashboardTab extends ConsumerStatefulWidget {
   const DonorDashboardTab({
     super.key,
     required this.onOpenCalls,
@@ -33,7 +36,33 @@ class DonorDashboardTab extends ConsumerWidget {
   final VoidCallback onOpenCalls;
   final VoidCallback onOpenHistory;
 
-  Future<void> _reload(WidgetRef ref) async {
+  @override
+  ConsumerState<DonorDashboardTab> createState() => _DonorDashboardTabState();
+
+  static void _openCard(BuildContext context, DonorProfile p, DonorHome h) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => DonorCardScreen(profile: p, qrPayload: h.qrPayload),
+    ));
+  }
+}
+
+class _DonorDashboardTabState extends ConsumerState<DonorDashboardTab> {
+  // Moc de banner cuon toi dung muc
+  final GlobalKey _shortageKey = GlobalKey();
+  final GlobalKey _achievementKey = GlobalKey();
+  final GlobalKey _compatKey = GlobalKey();
+
+  void _scrollTo(GlobalKey key) {
+    final BuildContext? ctx = key.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Future<void> _reload() async {
     ref.invalidate(donorProfileProvider);
     try {
       await ref.refresh(donorHomeProvider.future);
@@ -43,7 +72,7 @@ class DonorDashboardTab extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final AsyncValue<DonorProfile> profile = ref.watch(donorProfileProvider);
     final AsyncValue<DonorHome> home = ref.watch(donorHomeProvider);
 
@@ -74,7 +103,7 @@ class DonorDashboardTab extends ConsumerWidget {
     return RefreshIndicator(
       color: AppColors.ink,
       backgroundColor: AppColors.canvas,
-      onRefresh: () => _reload(ref),
+      onRefresh: _reload,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -86,25 +115,45 @@ class DonorDashboardTab extends ConsumerWidget {
           _DonorCard(profile: p, home: h),
           const SizedBox(height: AppSpacing.lg),
           _QuickActions(
-            onOpenCard: () => _openCard(context, p, h),
-            onOpenCalls: onOpenCalls,
-            onOpenHistory: onOpenHistory,
+            onOpenCard: () => DonorDashboardTab._openCard(context, p, h),
+            onOpenCalls: widget.onOpenCalls,
+            onOpenHistory: widget.onOpenHistory,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          BannerCarousel(
+            banners: buildDonorBanners(
+              profile: p,
+              home: h,
+              onShowShortages: () => _scrollTo(_shortageKey),
+              onShowAchievements: () => _scrollTo(_achievementKey),
+              onShowCompatibility: () => _scrollTo(_compatKey),
+              onOpenRules: (RulesSection s) => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DonationRulesScreen(initial: s),
+                ),
+              ),
+              onOpenCalls: widget.onOpenCalls,
+              onOpenCard: () => DonorDashboardTab._openCard(context, p, h),
+            ),
           ),
           const SizedBox(height: AppSpacing.xxl),
-          _ShortageSection(home: h, profile: p),
+          KeyedSubtree(
+            key: _shortageKey,
+            child: _ShortageSection(home: h, profile: p),
+          ),
           const SizedBox(height: AppSpacing.xxl),
-          _AchievementSection(achievement: h.achievements),
+          KeyedSubtree(
+            key: _achievementKey,
+            child: _AchievementSection(achievement: h.achievements),
+          ),
           const SizedBox(height: AppSpacing.xxl),
-          _CompatibilitySection(info: h.compatibility),
+          KeyedSubtree(
+            key: _compatKey,
+            child: _CompatibilitySection(info: h.compatibility),
+          ),
         ],
       ),
     );
-  }
-
-  static void _openCard(BuildContext context, DonorProfile p, DonorHome h) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => DonorCardScreen(profile: p, qrPayload: h.qrPayload),
-    ));
   }
 }
 

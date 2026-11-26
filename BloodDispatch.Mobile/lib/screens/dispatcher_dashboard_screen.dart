@@ -11,6 +11,7 @@ import '../models/models.dart';
 import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/request_provider.dart';
+import 'ai_performance_screen.dart';
 import 'create_request_screen.dart';
 import 'inventory_screen.dart';
 import 'qr_scan_screen.dart';
@@ -116,6 +117,14 @@ class DispatcherDashboardScreen extends ConsumerWidget {
                   onInventory: () => _openInventory(context, ref),
                   onScan: () => _scan(context, ref),
                   onRequests: onOpenRequests,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _AiPerformanceTile(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AiPerformanceScreen(),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.xxl),
                 _ActionSection(
@@ -394,6 +403,42 @@ class _ShortcutTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: AppText.captionMd.copyWith(fontWeight: FontWeight.w700),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// O mo man "Hieu qua AI"
+// =====================================================================
+class _AiPerformanceTile extends StatelessWidget {
+  const _AiPerformanceTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        children: [
+          const Icon(Icons.insights_outlined, color: AppColors.primary),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Hiệu quả AI', style: AppText.bodyStrong),
+                Text(
+                  'So xác suất AI dự đoán với kết quả thật',
+                  style: AppText.captionSm,
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, color: AppColors.mute),
         ],
       ),
     );

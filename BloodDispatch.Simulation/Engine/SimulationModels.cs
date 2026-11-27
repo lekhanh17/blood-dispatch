@@ -27,6 +27,7 @@ public sealed class SimDonor
     public required RhFactor Rh { get; init; }
     public required int Age { get; init; }
     public required decimal WeightKg { get; init; }
+    public Gender Gender { get; init; } = Gender.Other;
     public required bool HealthEligible { get; init; }
 
     /// <summary>Khoang cach toi tung benh vien, tinh san mot lan khi nap du lieu.</summary>

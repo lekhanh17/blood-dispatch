@@ -186,6 +186,7 @@ public sealed class OptimizedStrategy : IDispatchStrategy
                 HealthEligible = d.HealthEligible,
                 Age = d.Age,
                 WeightKg = d.WeightKg,
+                Gender = d.Gender,
 
                 // Lich su quan sat duoc - dau vao cua mo hinh hoc may.
                 // Dung y nhu CallRecord.Capture luc xuat du lieu huan luyen.

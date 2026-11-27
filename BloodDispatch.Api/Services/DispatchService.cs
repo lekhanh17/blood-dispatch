@@ -190,6 +190,7 @@ public sealed class DispatchService
                 d.RhFactor,
                 d.DateOfBirth,
                 d.WeightKg,
+                d.Gender,
                 d.IsAvailable,
                 d.HealthEligible,
                 d.DeferredUntil,
@@ -251,6 +252,7 @@ public sealed class DispatchService
                                   && !(d.DeferredUntil is { } until && until > now),
                     Age = CalculateAge(d.DateOfBirth, today),
                     WeightKg = d.WeightKg,
+                    Gender = d.Gender,
                     History = histories.GetValueOrDefault(d.Id)
                 }
             })

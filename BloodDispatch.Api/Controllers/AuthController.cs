@@ -3,6 +3,7 @@ using BloodDispatch.Api.Dtos;
 using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Infrastructure.Data;
+using BloodDispatch.Optimization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -80,8 +81,10 @@ public sealed class AuthController : ControllerBase
         if (age is < 18 or > 60)
             return BadRequest(new { message = "Nguoi hien mau phai tu 18 den 60 tuoi." });
 
-        if (dto.WeightKg < 45m)
-            return BadRequest(new { message = "Can nang toi thieu la 45 kg." });
+        // Cung nguong voi rang buoc C4 cua bo giai: nu 42 kg, nam 45 kg.
+        decimal minWeight = new SolverOptions().MinWeightFor(dto.Gender);
+        if (dto.WeightKg < minWeight)
+            return BadRequest(new { message = $"Can nang toi thieu la {minWeight:0} kg." });
 
         if (dto.Latitude is < 8 or > 24 || dto.Longitude is < 102 or > 110)
             return BadRequest(new { message = "Toa do khong nam trong lanh tho Viet Nam." });
@@ -246,7 +249,7 @@ public sealed class AuthController : ControllerBase
           + $"<p>Xin chào {WebUtility(user.FullName)},</p>"
           + "<p>Mã đặt lại mật khẩu BloodDispatch của bạn là:</p>"
           + $"<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">{code}</p>"
-          + "<p>Mã có hiệu lực trong 5 phút. Nếu bạn không yêu cầu đặt lại mật khẩu, "
+          + "<p>Mã có hiệu lực trong vài phút. Nếu bạn không yêu cầu đặt lại mật khẩu, "
           + "hãy bỏ qua email này, mật khẩu của bạn vẫn giữ nguyên.</p>"
           + "</div>";
 

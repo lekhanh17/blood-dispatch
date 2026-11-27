@@ -300,7 +300,7 @@ public sealed class DispatchSolver
         // C4 - tiêu chuẩn sức khỏe, độ tuổi, cân nặng
         if (!d.HealthEligible) return ExclusionReason.HealthNotEligible;
         if (d.Age < o.MinAge || d.Age > o.MaxAge) return ExclusionReason.AgeOutOfRange;
-        if (d.WeightKg < o.MinWeightKg) return ExclusionReason.UnderWeight;
+        if (d.WeightKg < o.MinWeightFor(d.Gender)) return ExclusionReason.UnderWeight;
 
         // C2 - giãn cách hiến máu
         if (d.WeeksSinceLastDonation != int.MaxValue)

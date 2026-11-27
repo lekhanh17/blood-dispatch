@@ -34,6 +34,12 @@ public sealed class DonorCandidate
     public required decimal WeightKg { get; init; }
 
     /// <summary>
+    /// Gioi tinh - dung de chon nguong can nang toi thieu (rang buoc C4).
+    /// Mac dinh Other: ap nguong 45 kg, la muc chat hon nen an toan.
+    /// </summary>
+    public Gender Gender { get; init; } = Gender.Other;
+
+    /// <summary>
     /// Lich su phan hoi - dau vao cua mo hinh hoc may. Khong bat buoc:
     /// de null thi coi nhu nguoi moi, va cong thuc heuristic khong dung toi.
     /// </summary>
@@ -61,7 +67,19 @@ public sealed class SolverOptions
     public int MinGapDays { get; init; } = 84;
     public int MinAge { get; init; } = 18;
     public int MaxAge { get; init; } = 60;
+
+    /// <summary>
+    /// Can nang toi thieu de hien mau toan phan - Dieu 4, Thong tu
+    /// 26/2013/TT-BYT: nam it nhat 45 kg, nu it nhat 42 kg.
+    /// MinWeightKg ap cho nam va gioi tinh Other (thong tu khong quy dinh
+    /// rieng nen dung muc chat hon).
+    /// </summary>
     public decimal MinWeightKg { get; init; } = 45m;
+    public decimal MinWeightKgFemale { get; init; } = 42m;
+
+    /// <summary>Nguong can nang toi thieu ap cho mot gioi tinh.</summary>
+    public decimal MinWeightFor(Gender gender) =>
+        gender == Gender.Female ? MinWeightKgFemale : MinWeightKg;
 
     /// <summary>Thoi gian chuan bi va thuc hien hien mau.</summary>
     public int PrepMinutes { get; init; } = 45;
@@ -110,6 +128,7 @@ public sealed class SolverOptions
         MinAge = MinAge,
         MaxAge = MaxAge,
         MinWeightKg = MinWeightKg,
+        MinWeightKgFemale = MinWeightKgFemale,
         PrepMinutes = PrepMinutes,
         MaxCallsPerRound = MaxCallsPerRound,
         MaxCallsPer30Days = MaxCallsPer30Days,

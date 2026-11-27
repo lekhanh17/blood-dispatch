@@ -125,6 +125,7 @@ using (var db = new AppDbContext(options))
             Rh = d.RhFactor,
             Age = age,
             WeightKg = d.WeightKg,
+            Gender = d.Gender,
             HealthEligible = d.HealthEligible,
             DistanceMeters = dist,
             Trait = trait,

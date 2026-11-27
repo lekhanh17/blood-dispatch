@@ -15,7 +15,7 @@ import 'location_picker_screen.dart';
 //           vi tri nha
 //
 // Kiem tra tren app de bao loi som, nhung nguong lay DUNG theo
-// AuthController (18-60 tuoi, >= 45 kg, toa do trong Viet Nam). May chu
+// AuthController (18-60 tuoi, nu >= 42 kg / nam >= 45 kg, toa do trong Viet Nam). May chu
 // van kiem tra lai vi app co the bi qua mat.
 //
 // Dang ky xong tra ve email + mat khau qua Navigator.pop de man dang
@@ -152,10 +152,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       problem = 'Vị trí phải nằm trong lãnh thổ Việt Nam';
     }
 
+    // TT 26/2013/TT-BYT: nu it nhat 42 kg, nam (va Khac) it nhat 45 kg.
+    final double minWeight = _gender == 'Female' ? 42 : 45;
+
     setState(() {
       _weightError = weight == null
           ? 'Nhập cân nặng'
-          : (weight < 45 ? 'Cân nặng tối thiểu là 45 kg' : null);
+          : (weight < minWeight
+              ? 'Cân nặng tối thiểu là ${minWeight.toStringAsFixed(0)} kg'
+              : null);
       _profileError = problem;
       _error = null;
     });
@@ -375,7 +380,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       AppTextField(
         controller: _weight,
         label: 'Cân nặng (kg)',
-        hint: 'Tối thiểu 45',
+        hint: _gender == 'Female' ? 'Tối thiểu 42' : 'Tối thiểu 45',
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         errorText: _weightError,
         textInputAction: TextInputAction.next,

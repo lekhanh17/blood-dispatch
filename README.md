@@ -1,48 +1,238 @@
-﻿# Hệ thống hỗ trợ ra quyết định điều phối người hiến máu khẩn cấp
+# BloodDispatch – Hệ thống hỗ trợ điều phối người hiến máu trong tình huống khẩn cấp
 
-Đồ án chuyên ngành — Lê Mai Quốc Khánh
+**Đồ án chuyên ngành – Ngành Công nghệ thông tin – Trường Đại học Công nghệ TP.HCM (HUTECH)**
 
-## Mô tả
+| | |
+|---|---|
+| Sinh viên | Lê Mai Quốc Khánh – MSSV 2380601023 – Lớp 23DTHJA1 |
+| Giảng viên hướng dẫn | ThS. Trịnh Đồng Thạch Trúc |
 
-Hệ thống hỗ trợ ngân hàng máu quyết định gọi ai, gọi bao nhiêu người, theo thứ tự
-nào khi cần huy động người hiến máu trong tình huống khẩn cấp. Bài toán được mô
-hình hóa dưới dạng tối ưu tổ hợp có ràng buộc và giải bằng CP-SAT.
+---
 
-## Công nghệ
+## 1. Giới thiệu đề tài
 
-- Ứng dụng di động: Flutter (Android)
-- Máy chủ ứng dụng: ASP.NET Core 8, C#
-- Cơ sở dữ liệu: SQL Server
-- Tối ưu hóa: Google OR-Tools (CP-SAT)
+Khi bệnh viện cần máu gấp mà kho không đủ, điều phối viên phải quyết định **nên gọi những người hiến nào**. Cách làm phổ biến hiện nay là nhắn tin hàng loạt hoặc gọi người ở gần nhất. Cả hai cách đều dễ làm người hiến mệt mỏi và bỏ cuộc, đồng thời tiêu tốn nhóm máu quý như nhóm O.
 
-## Cấu trúc dự án
+Hệ thống giải quyết bài toán này bằng hai thuật toán:
+
+- **AI dự đoán (ML.NET FastTree):** ước lượng xác suất mỗi người hiến sẽ đồng ý khi được gọi.
+- **Bộ giải tối ưu (Google OR-Tools CP-SAT):** chọn tập người cần gọi sao cho tổng chi phí làm phiền nhỏ nhất, mà tổng xác suất đồng ý vẫn vượt ngưỡng an toàn.
+
+> **AI dự đoán ai có khả năng đến – CP-SAT quyết định gọi ai.**
+
+Các ràng buộc y tế theo **Thông tư 26/2013/TT-BYT** được lọc cứng và không bao giờ nới lỏng:
+
+- tương thích nhóm máu;
+- giãn cách 12 tuần giữa hai lần hiến;
+- tuổi 18–60;
+- cân nặng tối thiểu nữ 42 kg, nam 45 kg;
+- tạm hoãn theo tự khai sức khỏe.
+
+---
+
+## 2. Công nghệ sử dụng
+
+| Thành phần | Công nghệ |
+|---|---|
+| Ứng dụng di động | Flutter (Dart), Android; Riverpod, Dio, flutter_map (OpenStreetMap), qr_flutter, mobile_scanner |
+| Máy chủ ứng dụng | ASP.NET Core 8 Web API, C# |
+| Truy cập dữ liệu | Entity Framework Core 8 (Code First + Migrations), NetTopologySuite |
+| Xác thực | ASP.NET Core Identity + JWT, phân quyền theo vai trò |
+| Cơ sở dữ liệu | SQL Server 2022, kiểu dữ liệu không gian `geography` |
+| Tối ưu hóa | Google OR-Tools 9.15 – bộ giải CP-SAT |
+| Học máy | ML.NET – FastTree (gradient boosting), hồi quy logistic làm mô hình mốc |
+| Thông báo đẩy | Firebase Cloud Messaging (FirebaseAdmin SDK) |
+| Email | SMTP (Gmail + App Password) – mã xác nhận quên mật khẩu |
+| Tài liệu API | Swagger / OpenAPI |
+
+---
+
+## 3. Chức năng chính
+
+### Người hiến máu
+
+- Đăng ký tài khoản kèm nhóm máu, ngày sinh, giới tính, cân nặng và vị trí nhà trên bản đồ. Đăng nhập, quên mật khẩu qua email.
+- Nhận lời gọi hiến máu qua **thông báo đẩy**; nhận lời hoặc từ chối.
+- **Tự khai sức khỏe** trước khi nhận lời. Hệ thống tự tạm hoãn theo đúng thời hạn quy định nếu có yếu tố nguy cơ.
+- **Thẻ hiến máu mã QR**, lịch sử lời gọi, hồ sơ hiến máu, thành tích, bảng tương thích nhóm máu.
+- Xem bệnh viện đang thiếu máu trong bán kính 30 km, ngày được hiến lại, thông tin điều kiện hiến máu.
+
+### Điều phối viên
+
+- Trang chủ tổng quan; **cập nhật tồn kho máu** của bệnh viện.
+- Tạo yêu cầu máu.
+  - Hệ thống **lấy máu từ kho trước**, sau đó chạy **CP-SAT + AI** để chọn người cần gọi.
+  - Kết quả **có giải thích**: trạng thái bộ giải, kỳ vọng so với ngưỡng, bốn thành phần chi phí của từng người.
+  - **Leo thang 4 bậc** khi thiếu người: cùng nhóm máu 10 km → nhóm tương thích 10 km → 25 km → 50 km. Không khả thi thì báo rõ số người bị loại theo từng lý do.
+- Theo dõi người hiến đồng ý theo thời gian thực; **quét QR** xác nhận người hiến đã đến hiến máu.
+- Màn hình **Hiệu quả AI**: so sánh xác suất dự đoán với tỉ lệ đồng ý thực tế.
+
+### Bộ mô phỏng
+
+- Mô phỏng 12 tháng, so sánh các chiến lược điều phối: nhắn tin hàng loạt, gọi người gần nhất, CP-SAT với công thức thủ công, CP-SAT với AI.
+- Kiểm định ghép cặp trên 10 hạt ngẫu nhiên; xuất dữ liệu và huấn luyện lại mô hình học máy.
+
+---
+
+## 4. Cấu trúc dự án
 
 | Dự án | Vai trò |
 |---|---|
-| BloodDispatch.Api | Controllers, DTO, xác thực, Swagger |
-| BloodDispatch.Domain | Entities và quy tắc nghiệp vụ |
-| BloodDispatch.Infrastructure | EF Core, repositories, kênh thông báo |
-| BloodDispatch.Optimization | Mô hình bài toán và bộ giải OR-Tools |
-| BloodDispatch.Simulation | Console: sinh dữ liệu, chạy kịch bản, xuất CSV |
-| BloodDispatch.Tests | Kiểm thử |
+| `BloodDispatch.Api` | Controllers, DTO, dịch vụ điều phối, xác thực, Swagger |
+| `BloodDispatch.Domain` | Entities, enums, quy tắc nghiệp vụ |
+| `BloodDispatch.Infrastructure` | EF Core (DbContext, migrations), kênh thông báo |
+| `BloodDispatch.Optimization` | Ràng buộc cứng, hàm chi phí, bộ giải CP-SAT, ước lượng xác suất |
+| `BloodDispatch.Simulation` | Console: mô phỏng 12 tháng, xuất CSV, huấn luyện mô hình học máy |
+| `BloodDispatch.Tests` | Kiểm thử |
+| `BloodDispatch.Mobile` | Ứng dụng Flutter |
+| `database/` | Script tạo bảng và dữ liệu mẫu |
 
-Quy tắc phụ thuộc: Api → Infrastructure → Domain; Optimization → Domain;
-Simulation → Optimization. Domain không tham chiếu tới dự án nào.
+**Quy tắc phụ thuộc:**
 
-## Dựng lại hệ thống từ số không
+- Api → Infrastructure → Domain
+- Optimization → Domain
+- Simulation → Optimization + Infrastructure
+- Domain không tham chiếu tới dự án nào.
 
-1. Cài .NET 8 SDK và SQL Server Developer Edition
-2. Tạo cơ sở dữ liệu trống tên `BloodDispatch`
-3. Sửa chuỗi kết nối trong `BloodDispatch.Api/appsettings.Development.json`
-4. Chạy `dotnet build` tại thư mục gốc
+Bộ mô phỏng và máy chủ API dùng **chung một thư viện thuật toán** (`BloodDispatch.Optimization`), nên kết quả mô phỏng phản ánh đúng hành vi của sản phẩm.
 
-## Nhật ký tiến độ
+### Vị trí các thuật toán trong mã nguồn
 
-- Tuần 1: khởi tạo solution 6 dự án, xác nhận OR-Tools chạy được
+| Nội dung | File |
+|---|---|
+| Bộ giải CP-SAT (biến, ràng buộc, hàm mục tiêu, `solver.Solve`) | `BloodDispatch.Optimization/Dispatchsolver.cs` |
+| Hàm chi phí | `BloodDispatch.Optimization/Candidatescorer.cs` |
+| Dự đoán xác suất bằng mô hình học máy | `BloodDispatch.Optimization/ProbabilityEstimators.cs` |
+| 24 đặc trưng đầu vào của mô hình | `BloodDispatch.Optimization/ResponseFeatures.cs` |
+| Huấn luyện FastTree | `BloodDispatch.Simulation/Training/ResponseModelTrainer.cs` |
+| Lấy máu từ kho, thang leo thang | `BloodDispatch.Api/Services/DispatchService.cs` |
 
-## Tác dụng của Google OR-Tools
+---
 
-- Google OR-Tools là một bộ công cụ mã nguồn mở do Google phát triển nhằm giải quyết
-các bài toán tối ưu hóa tổ hợp phức tạp. Nó giúp tìm ra phương án tối ưu hoặc tốt nhất
-từ một tập hợp vô số các lựa chọn khác nhau cho các bài toán về vận tải, lập lịch và 
-phân bổ nguồn lực.
+## 5. Hướng dẫn cài đặt và chạy
+
+### 5.1. Yêu cầu
+
+- .NET 8 SDK, Visual Studio 2022
+- SQL Server Management Studio 
+- Flutter SDK, Android SDK, máy ảo Android **có Google Play** (để nhận thông báo đẩy)
+
+### 5.2. Tạo cơ sở dữ liệu
+
+Chọn **một** trong hai cách:
+
+**Cách 1 – Dùng script**
+
+1. Trong SSMS, tạo cơ sở dữ liệu trống tên `BloodDispatch`.
+2. Chạy lần lượt `database/01_schema.sql` (tạo bảng) và `database/02_data.sql` (dữ liệu mẫu: bệnh viện, người hiến, kho máu).
+
+**Cách 2 – Dùng EF Core migrations**
+
+1. Sửa chuỗi kết nối (mục 5.3).
+2. Trong Visual Studio mở *Tools → NuGet Package Manager → Package Manager Console*, chọn **Default project** là `BloodDispatch.Infrastructure`, rồi chạy:
+
+```powershell
+Update-Database
+```
+
+### 5.3. Cấu hình máy chủ
+
+Sửa `BloodDispatch.Api/appsettings.json` (hoặc `appsettings.Development.json`):
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=localhost;Database=BloodDispatch;Trusted_Connection=True;TrustServerCertificate=True"
+  },
+  "Prediction": {
+    "ModelPath": "mo-hinh/response-model.zip",
+    "AlphaScale": 0.5,
+    "RarityWeight": 3
+  },
+  "Firebase": {
+    "CredentialPath": "<duong-dan-toi-file-khoa-firebase-nam-ngoai-repo>.json"
+  }
+}
+```
+
+| Mục | Bắt buộc | Khi không cấu hình |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | Có | API không chạy được |
+| `Prediction:ModelPath` | Không | Dùng công thức thủ công thay cho mô hình học máy |
+| `Firebase:CredentialPath` | Không | Không gửi thông báo đẩy, chỉ ghi log |
+| `Smtp:User`, `Smtp:Password` | Không | Mã xác nhận quên mật khẩu in ra log thay vì gửi email |
+
+**Bảo mật:**
+
+- File khóa Firebase **không được commit** lên repo.
+- Mật khẩu SMTP đặt trong **User Secrets**, không ghi vào `appsettings.json`. Trong Visual Studio: chuột phải `BloodDispatch.Api` → *Manage User Secrets*.
+
+```json
+{
+  "Smtp": { "User": "email@gmail.com", "Password": "<app-password>" }
+}
+```
+
+### 5.4. Chạy máy chủ API
+
+1. Mở `BloodDispatch.sln` bằng Visual Studio.
+2. Chọn `BloodDispatch.Api` làm Startup Project, chọn profile **http**, nhấn **F5**.
+3. API chạy ở `http://localhost:5057`; tài liệu API tại `http://localhost:5057/swagger`.
+
+### 5.5. Chạy ứng dụng di động
+
+1. Mở máy ảo Android.
+2. Chạy:
+
+```bash
+cd BloodDispatch.Mobile
+flutter pub get
+flutter run
+```
+
+Địa chỉ máy chủ khai báo trong `lib/core/app_config.dart`:
+
+| Thiết bị | `baseUrl` |
+|---|---|
+| Máy ảo Android | `http://10.0.2.2:5057/api` (mặc định) |
+| Điện thoại thật qua cáp USB | `http://localhost:5057/api`, kèm lệnh `adb reverse tcp:5057 tcp:5057` |
+
+### 5.6. Chạy bộ mô phỏng (tùy chọn)
+
+- Chạy dự án `BloodDispatch.Simulation`: mô phỏng 12 tháng và xuất file CSV.
+- Chạy với tham số `train`: xuất dữ liệu huấn luyện và huấn luyện lại mô hình học máy. Mô hình tốt nhất được lưu thành `response-model.zip`; chép tệp này vào thư mục `mo-hinh` của dự án API.
+
+---
+
+## 6. Tài khoản demo
+
+| Vai trò | Email | Mật khẩu |
+|---|---|---|
+| Điều phối viên | dieuphoi@benhvien.vn | BloodDispatch2026 |
+| Người hiến máu | k02092005@gmail.com | luxxie29 |
+
+> Đây chỉ là tài khoản thử nghiệm.
+
+---
+
+## 7. Kết quả mô phỏng 12 tháng (10 lần lặp)
+
+| Chiến lược | Đáp ứng (%) | Lời gọi / đơn vị | Bỏ cuộc (%) | Nhóm O cho BN khác nhóm |
+|---|---|---|---|---|
+| Nhắn tin hàng loạt | 36,7 | 26,56 | 10,38 | 261 |
+| Gọi người gần nhất | 75,8 | 5,55 | 14,85 | 300 |
+| CP-SAT + công thức thủ công | 82,8 | 6,28 | 13,86 | 83 |
+| **CP-SAT + AI (FastTree)** | **84,7** | 6,48 | 13,68 | 110 |
+
+- So với gọi người gần nhất: đáp ứng cao hơn **6,97 điểm phần trăm** (thắng 10/10 lần lặp); dùng nhóm O cho bệnh nhân khác nhóm **ít hơn khoảng 3,6 lần**.
+- Mô hình FastTree: AUC 0,695, tỉ số dự đoán / thực tế 1,01. Công thức thủ công ban đầu ước lượng cao gấp 2,24 lần.
+- Thêm AI vào CP-SAT: đáp ứng tăng thêm **1,95 điểm phần trăm** (p = 0,0004, thắng 10/10 lần lặp).
+
+---
+
+## 8. Hạn chế và hướng phát triển
+
+- Mô hình học máy được huấn luyện trên **dữ liệu mô phỏng**, chưa kiểm chứng trên người hiến thật. Khi có dữ liệu thật, huấn luyện lại từ bảng lời gọi; theo dõi độ lệch trên màn Hiệu quả AI.
+- Thời gian di chuyển ước lượng từ khoảng cách đường chim bay. Hướng phát triển: dùng OSRM hoặc OpenRouteService.
+- Chỉ có ứng dụng Android; chưa có bản iOS, giao diện quản trị riêng và điều phối liên viện.
+- Chưa có bộ kiểm thử tự động đầy đủ.

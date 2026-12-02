@@ -14,9 +14,20 @@
 //   - Hoc may       : AlphaScale = 0,5 ; RarityWeight = 3
 //     -> dap ung +1,95 diem so voi cong thuc tay (p = 0,0004, 10/10 hat),
 //        ty le bo cuoc tuong duong.
+//
+// EnforceCallLimit: bat / tat rang buoc C5a (toi da 3 loi goi / 30 ngay).
+// Mac dinh BAT. Chi tat khi chay thu / demo (Dispatch:EnforceCallLimit = false
+// trong appsettings.json); bo mo phong luon de mac dinh.
+//
+// PinnedDonorIds: nguoi hien duoc chi dinh bat buoc goi (neu qua rang buoc
+// cung). Chi dung khi demo (Dispatch:PinnedDonorIds); mac dinh rong.
 // =====================================================================
 
-public sealed record SolverTuning(double AlphaScale = 1.0, double? RarityWeight = null)
+public sealed record SolverTuning(
+    double AlphaScale = 1.0,
+    double? RarityWeight = null,
+    bool EnforceCallLimit = true,
+    IReadOnlySet<Guid>? PinnedDonorIds = null)
 {
     /// <summary>Khong hieu chinh gi - dung cho cong thuc tay.</summary>
     public static SolverTuning Default { get; } = new();
@@ -32,6 +43,8 @@ public sealed record SolverTuning(double AlphaScale = 1.0, double? RarityWeight 
     {
         if (AlphaScale != 1.0) o = o.WithAlpha(o.Alpha * AlphaScale);
         if (RarityWeight is { } l2) o = o.WithRarity(l2);
+        if (!EnforceCallLimit) o = o.WithCallLimit(false);
+        if (PinnedDonorIds is { Count: > 0 } pinned) o = o.WithPinned(pinned);
         return o;
     }
 }

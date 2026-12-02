@@ -123,6 +123,18 @@ public sealed class DispatchSolver
         // C5 - trần số lượt gọi một đợt
         model.Add(LinearExpr.Sum(x) <= opt.MaxCallsPerRound);
 
+        // Người hiến được chỉ định: cố định x_i = 1 (bắt buộc gọi).
+        // Chỉ áp cho người ĐÃ qua ràng buộc cứng (nằm trong eligible),
+        // nên chỉ định không bao giờ vượt qua ràng buộc y tế.
+        if (opt.PinnedDonorIds.Count > 0)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                if (opt.PinnedDonorIds.Contains(eligible[i].Donor.DonorId))
+                    model.Add(LinearExpr.Sum(new[] { x[i] }) == 1);
+            }
+        }
+
         // Hàm mục tiêu - tối thiểu hóa tổng chi phí gọi
         model.Minimize(LinearExpr.WeightedSum(x, cScaled));
 
@@ -313,8 +325,9 @@ public sealed class DispatchSolver
         var arrival = now.AddMinutes(d.TravelTimeMinutes + o.PrepMinutes);
         if (arrival > r.Deadline) return ExclusionReason.CannotArriveInTime;
 
-        // C5 - trần số lượt gọi một đợt
-        if (d.RecentCallCount >= o.MaxCallsPer30Days) return ExclusionReason.CallLimitReached;
+        // C5a - trần số lời gọi mỗi người trong 30 ngày (có thể tắt trong cấu hình)
+        if (o.EnforceCallLimit && d.RecentCallCount >= o.MaxCallsPer30Days)
+            return ExclusionReason.CallLimitReached;
 
         return ExclusionReason.None;
     }

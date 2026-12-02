@@ -97,6 +97,21 @@ var tuning = mlEnabled
         builder.Configuration.GetValue("Prediction:AlphaScale", SolverTuning.MachineLearning.AlphaScale),
         builder.Configuration.GetValue("Prediction:RarityWeight", SolverTuning.MachineLearning.RarityWeight!.Value))
     : SolverTuning.Default;
+
+// Rang buoc C5a (toi da 3 loi goi / 30 ngay): mac dinh BAT.
+// Dat Dispatch:EnforceCallLimit = false trong appsettings.json de tat khi demo.
+//
+// Nguoi hien chi dinh bat buoc goi (chi dung khi demo):
+// Dispatch:PinnedDonorIds = [ "<Id trong bang Donors>" ]
+var pinnedDonorIds = builder.Configuration
+    .GetSection("Dispatch:PinnedDonorIds")
+    .Get<Guid[]>() ?? Array.Empty<Guid>();
+
+tuning = tuning with
+{
+    EnforceCallLimit = builder.Configuration.GetValue("Dispatch:EnforceCallLimit", true),
+    PinnedDonorIds = pinnedDonorIds.ToHashSet()
+};
 builder.Services.AddSingleton(tuning);
 
 // Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
@@ -223,6 +238,16 @@ else
     app.Logger.LogWarning(
         "Xac suat phan hoi: cong thuc tay - khong thay file mo hinh '{Path}'",
         modelFullPath ?? "(chua cau hinh Prediction:ModelPath)");
+
+if (tuning.EnforceCallLimit)
+    app.Logger.LogInformation("Tran loi goi C5a: BAT (toi da 3 loi goi / 30 ngay)");
+else
+    app.Logger.LogWarning("Tran loi goi C5a: TAT (Dispatch:EnforceCallLimit = false) - chi dung khi demo");
+
+if (tuning.PinnedDonorIds is { Count: > 0 } pinnedSet)
+    app.Logger.LogWarning(
+        "Nguoi hien chi dinh bat buoc goi: {Ids} - chi dung khi demo",
+        string.Join(", ", pinnedSet));
 
 if (mailEnabled)
     app.Logger.LogInformation("Gui email: BAT (SMTP {Host})", builder.Configuration["Smtp:Host"] ?? "smtp.gmail.com");

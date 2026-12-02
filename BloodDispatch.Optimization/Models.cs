@@ -90,6 +90,23 @@ public sealed class SolverOptions
     /// <summary>So loi goi toi da cho mot nguoi trong 30 ngay.</summary>
     public int MaxCallsPer30Days { get; init; } = 3;
 
+    /// <summary>
+    /// Bat / tat rang buoc C5a (tran so loi goi trong 30 ngay).
+    /// Mac dinh BAT - dung voi mo hinh trong bao cao va toan bo ket qua mo
+    /// phong. Tat thi nguoi bi goi nhieu van duoc xet, nhung thanh phan
+    /// met moi trong ham chi phi (so loi goi 30 ngay / MaxCallsPer30Days)
+    /// van giu nguyen nen bo giai van uu tien nguoi it bi lam phien.
+    /// </summary>
+    public bool EnforceCallLimit { get; init; } = true;
+
+    /// <summary>
+    /// Nguoi hien duoc CHI DINH: neu ho qua het rang buoc cung thi bo giai
+    /// BAT BUOC chon (them rang buoc x_i = 1), phan con lai van toi uu nhu
+    /// thuong. Nguoi khong qua rang buoc cung van bi loai - chi dinh khong
+    /// bao gio vuot qua rang buoc y te. Mac dinh rong; chi dung khi demo.
+    /// </summary>
+    public IReadOnlySet<Guid> PinnedDonorIds { get; init; } = new HashSet<Guid>();
+
     /// <summary>Bac 1 cua thang leo thang: chi goi dung nhom mau cua benh nhan.</summary>
     public bool SameBloodGroupOnly { get; init; } = false;
 
@@ -122,25 +139,37 @@ public sealed class SolverOptions
     /// </summary>
     public SolverOptions WithRarity(double l2) => Copy(Alpha, l2);
 
-    private SolverOptions Copy(double alpha, double l2) => new()
-    {
-        MinGapDays = MinGapDays,
-        MinAge = MinAge,
-        MaxAge = MaxAge,
-        MinWeightKg = MinWeightKg,
-        MinWeightKgFemale = MinWeightKgFemale,
-        PrepMinutes = PrepMinutes,
-        MaxCallsPerRound = MaxCallsPerRound,
-        MaxCallsPer30Days = MaxCallsPer30Days,
-        SameBloodGroupOnly = SameBloodGroupOnly,
-        Alpha = alpha,
-        L1Fatigue = L1Fatigue,
-        L2Rarity = l2,
-        L3Distance = L3Distance,
-        L4Unavailable = L4Unavailable,
-        TravelReferenceMinutes = TravelReferenceMinutes,
-        TimeLimitSeconds = TimeLimitSeconds
-    };
+    /// <summary>Ban sao voi rang buoc C5a bat hoac tat.</summary>
+    public SolverOptions WithCallLimit(bool enforce) => Copy(Alpha, L2Rarity, enforce);
+
+    /// <summary>Ban sao voi danh sach nguoi hien duoc chi dinh bat buoc goi.</summary>
+    public SolverOptions WithPinned(IReadOnlySet<Guid> donorIds) =>
+        Copy(Alpha, L2Rarity, pinned: donorIds);
+
+    private SolverOptions Copy(
+        double alpha, double l2,
+        bool? enforceCallLimit = null,
+        IReadOnlySet<Guid>? pinned = null) => new()
+        {
+            MinGapDays = MinGapDays,
+            MinAge = MinAge,
+            MaxAge = MaxAge,
+            MinWeightKg = MinWeightKg,
+            MinWeightKgFemale = MinWeightKgFemale,
+            PrepMinutes = PrepMinutes,
+            MaxCallsPerRound = MaxCallsPerRound,
+            MaxCallsPer30Days = MaxCallsPer30Days,
+            EnforceCallLimit = enforceCallLimit ?? EnforceCallLimit,
+            PinnedDonorIds = pinned ?? PinnedDonorIds,
+            SameBloodGroupOnly = SameBloodGroupOnly,
+            Alpha = alpha,
+            L1Fatigue = L1Fatigue,
+            L2Rarity = l2,
+            L3Distance = L3Distance,
+            L4Unavailable = L4Unavailable,
+            TravelReferenceMinutes = TravelReferenceMinutes,
+            TimeLimitSeconds = TimeLimitSeconds
+        };
 
     /// <summary>Ca cang khan thi he so an toan cang cao va tran goi cang rong.</summary>
     public static SolverOptions ForPriority(RequestPriority p, bool sameGroupOnly = false) => p switch

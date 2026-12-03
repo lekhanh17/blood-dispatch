@@ -279,9 +279,9 @@ class _PriorityTile extends StatelessWidget {
   /// Muc uu tien anh huong truc tiep den tham so cua bo giai:
   /// he so an toan Alpha va tran so loi goi moi dot.
   static String _hint(String p) => switch (p) {
-        'Critical' => 'Hệ số an toàn 2,2 — tối đa 50 lời gọi mỗi đợt',
-        'Urgent' => 'Hệ số an toàn 1,8 — tối đa 40 lời gọi mỗi đợt',
-        _ => 'Hệ số an toàn 1,5 — tối đa 30 lời gọi mỗi đợt',
+        'Critical' => 'Tối đa 50 lời gọi mỗi đợt',
+        'Urgent' => 'Tối đa 40 lời gọi mỗi đợt',
+        _ => 'Tối đa 30 lời gọi mỗi đợt',
       };
 
   @override

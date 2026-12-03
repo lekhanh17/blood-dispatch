@@ -112,7 +112,7 @@ public sealed class DispatchSolver
 
         for (int i = 0; i < n; i++)
         {
-            x[i] = model.NewBoolVar($"call_{i}"); //biến nhị phân: có gọi người i hay ko
+            x[i] = model.NewBoolVar($"call_{i}"); //có gọi người i hay ko
             pScaled[i] = (long)Math.Round(eligible[i].Probability * Scale);
             cScaled[i] = (long)Math.Round(eligible[i].Cost * Scale);
         }

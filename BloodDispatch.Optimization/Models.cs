@@ -62,8 +62,6 @@ public sealed class BloodRequestInput
 public sealed class SolverOptions
 {
     // --- Rang buoc cung ---
-    /// <summary>Khoang gian cach toi thieu giua hai lan hien, tinh bang ngay.
-    /// Tra Thong tu 26/2013/TT-BYT de xac nhan gia tri chinh xac.</summary>
     public int MinGapDays { get; init; } = 84;
     public int MinAge { get; init; } = 18;
     public int MaxAge { get; init; } = 60;

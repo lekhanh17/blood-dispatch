@@ -167,6 +167,18 @@ builder.Services.AddHttpClient("osm", c =>
     c.Timeout = TimeSpan.FromSeconds(10);
 });
 
+// May khach HTTP goi may chu dinh tuyen OSRM (RoutesController).
+// CHI dung de ve duong di tren ban do cho nguoi dung xem - bo giai va
+// bo mo phong van tinh thoi gian di chuyen bang khoang cach duong chim bay.
+// May chu OSRM cong khai chi danh cho thu nghiem va co gioi han luot goi,
+// nen RoutesController luu dem ket qua 24 gio.
+builder.Services.AddHttpClient("osrm", c =>
+{
+    c.BaseAddress = new Uri("https://router.project-osrm.org/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("BloodDispatch/1.0 (do an sinh vien)");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
 // Tac vu nen: mot phut mot lan, chuyen yeu cau qua han sang Failed va
 // loi goi het thoi han phan hoi sang Expired.
 builder.Services.AddHostedService<ExpiryCleanupService>();

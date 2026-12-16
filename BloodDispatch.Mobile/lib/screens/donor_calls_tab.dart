@@ -9,6 +9,7 @@ import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../providers/donor_provider.dart';
 import 'health_check_screen.dart';
+import 'route_map_screen.dart';
 
 // =====================================================================
 // THE "LOI GOI" - noi nguoi hien nhan va tra loi loi goi khan cap.
@@ -51,6 +52,32 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
     } catch (_) {
       // Loi hien bang trang thai error cua provider
     }
+  }
+
+  // -------------------------------------------------------------------
+  /// Mo man chi duong tu nha den benh vien. Chi de xem duong di, khong
+  /// anh huong ket qua dieu phoi.
+  void _openRoute(PendingCall call, DonorProfile? me) {
+    final double? lat = me?.latitude;
+    final double? lng = me?.longitude;
+
+    if (lat == null || lng == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Hồ sơ chưa có vị trí nhà. '
+            'Hãy cập nhật địa chỉ trước khi xem đường đi.'),
+      ));
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RouteMapScreen(
+          call: call,
+          fromLatitude: lat,
+          fromLongitude: lng,
+        ),
+      ),
+    );
   }
 
   // -------------------------------------------------------------------
@@ -112,6 +139,11 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
     final bool available = profile.maybeWhen(
       data: (DonorProfile p) => p.isAvailable,
       orElse: () => true,
+    );
+
+    final DonorProfile? me = profile.maybeWhen(
+      data: (DonorProfile p) => p,
+      orElse: () => null,
     );
 
     return RefreshIndicator(
@@ -186,6 +218,10 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
                         busy: _busy.contains(c.id),
                         onAccept: () => _respond(c, true),
                         onDecline: () => _respond(c, false),
+                        // May chu chua tra toa do benh vien thi an nut
+                        onRoute: c.hasHospitalLocation
+                            ? () => _openRoute(c, me)
+                            : null,
                       ),
                     ),
                 ],
@@ -298,12 +334,16 @@ class _CallCard extends StatelessWidget {
     required this.busy,
     required this.onAccept,
     required this.onDecline,
+    this.onRoute,
   });
 
   final PendingCall call;
   final bool busy;
   final VoidCallback onAccept;
   final VoidCallback onDecline;
+
+  /// Mo man chi duong. Null thi an nut (chua co toa do benh vien).
+  final VoidCallback? onRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -359,18 +399,37 @@ class _CallCard extends StatelessWidget {
 
           const SizedBox(height: AppSpacing.md),
 
-          Wrap(
-            spacing: AppSpacing.xs,
-            runSpacing: AppSpacing.xs,
+          Row(
             children: [
-              Pill(
-                icon: Icons.place_outlined,
-                text: '${call.distanceKm.toStringAsFixed(1)} km',
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    Pill(
+                      icon: Icons.place_outlined,
+                      text: '${call.distanceKm.toStringAsFixed(1)} km',
+                    ),
+                    Pill(
+                      icon: Icons.directions_bike_outlined,
+                      text: '${call.travelTimeMinutes} phút',
+                    ),
+                  ],
+                ),
               ),
-              Pill(
-                icon: Icons.directions_bike_outlined,
-                text: '${call.travelTimeMinutes} phút',
-              ),
+              if (onRoute != null)
+                TextButton.icon(
+                  onPressed: onRoute,
+                  icon: const Icon(Icons.directions_outlined, size: 18),
+                  label: const Text('Chỉ đường'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.ink,
+                    textStyle: AppText.buttonSm,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                  ),
+                ),
             ],
           ),
 

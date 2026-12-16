@@ -84,6 +84,11 @@ class PendingCall {
   final DateTime sentAt;
   final DateTime expiresAt;
 
+  /// Toa do benh vien, chi dung de ve duong di tren ban do.
+  /// Co the null neu backend chua tra ve hai truong nay.
+  final double? hospitalLatitude;
+  final double? hospitalLongitude;
+
   const PendingCall({
     required this.id,
     required this.requestId,
@@ -98,10 +103,16 @@ class PendingCall {
     required this.travelTimeMinutes,
     required this.sentAt,
     required this.expiresAt,
+    this.hospitalLatitude,
+    this.hospitalLongitude,
   });
 
   /// So phut con lai de tra loi truoc khi loi goi het han.
   int get minutesToRespond => expiresAt.difference(DateTime.now()).inMinutes;
+
+  /// Co du toa do benh vien de mo man chi duong hay khong.
+  bool get hasHospitalLocation =>
+      hospitalLatitude != null && hospitalLongitude != null;
 
   factory PendingCall.fromJson(Map<String, dynamic> j) => PendingCall(
         id: j['id'] as String,
@@ -120,6 +131,8 @@ class PendingCall {
         travelTimeMinutes: ((j['travelTimeMinutes'] ?? 0) as num).round(),
         sentAt: DateTime.parse(j['sentAt'] as String),
         expiresAt: DateTime.parse(j['expiresAt'] as String),
+        hospitalLatitude: (j['hospitalLatitude'] as num?)?.toDouble(),
+        hospitalLongitude: (j['hospitalLongitude'] as num?)?.toDouble(),
       );
 }
 
@@ -172,5 +185,41 @@ class CallHistoryEntry {
         status: (j['status'] ?? 'Pending') as String,
         requestStatus: (j['requestStatus'] ?? 'Open') as String,
         distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+// ---------------------------------------------------------------------
+/// Tuyen duong tu OSRM qua GET /api/routes. CHI dung de hien thi tren
+/// ban do, khong anh huong cach bo giai tinh thoi gian di chuyen.
+class RouteInfo {
+  final double distanceMeters;
+  final double durationSeconds;
+
+  /// Cac diem tren tuyen, moi diem la [lat, lng].
+  final List<List<double>> points;
+
+  const RouteInfo({
+    required this.distanceMeters,
+    required this.durationSeconds,
+    required this.points,
+  });
+
+  double get distanceKm => distanceMeters / 1000;
+
+  /// Lam tron len it nhat 1 phut.
+  int get durationMinutes {
+    final m = (durationSeconds / 60).round();
+    return m < 1 ? 1 : m;
+  }
+
+  factory RouteInfo.fromJson(Map<String, dynamic> j) => RouteInfo(
+        distanceMeters: (j['distanceMeters'] as num?)?.toDouble() ?? 0,
+        durationSeconds: (j['durationSeconds'] as num?)?.toDouble() ?? 0,
+        points: ((j['points'] ?? const []) as List)
+            .map((p) => (p as List)
+                .map((v) => (v as num).toDouble())
+                .toList(growable: false))
+            .where((p) => p.length >= 2)
+            .toList(growable: false),
       );
 }

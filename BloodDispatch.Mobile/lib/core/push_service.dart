@@ -77,7 +77,8 @@ class PushService {
     if (!_available) return;
 
     try {
-      final String? token = _token ?? await FirebaseMessaging.instance.getToken();
+      final String? token =
+          _token ?? await FirebaseMessaging.instance.getToken();
       if (token != null) {
         await ApiClient.instance.dio.post(
           '/devices/unregister',
@@ -115,11 +116,11 @@ class PushService {
   Stream<RemoteMessage> get onForeground =>
       _available ? FirebaseMessaging.onMessage : const Stream.empty();
 
-  /// Nguoi dung bam vao thong bao khi app dang chay nen.
+  /// Nguoi dung bam vao thong bao khi app dang chay nen
   Stream<RemoteMessage> get onOpened =>
       _available ? FirebaseMessaging.onMessageOpenedApp : const Stream.empty();
 
-  /// Thong bao da mo app tu trang thai TAT HAN (neu co).
+  /// Thong bao da mo app tu trang thai tat
   Future<RemoteMessage?> initialMessage() async {
     if (!_available) return null;
     try {

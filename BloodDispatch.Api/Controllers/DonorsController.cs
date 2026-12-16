@@ -31,6 +31,12 @@ public sealed class DonorsController : ControllerBase
     public DonorsController(AppDbContext db) => _db = db;
 
     // -----------------------------------------------------------------
+    /// <summary>
+    /// Ho so cua chinh nguoi dang dang nhap.
+    /// Latitude / Longitude: toa do nha, ung dung CHI dung lam diem xuat
+    /// phat khi ve duong di (nut "Chi duong"). Kieu geography luu
+    /// Point(X = kinh do, Y = vi do).
+    /// </summary>
     [HttpGet("me")]
     public async Task<ActionResult<DonorProfileDto>> GetMe(CancellationToken ct)
     {
@@ -69,7 +75,9 @@ public sealed class DonorsController : ControllerBase
             TotalDonations = totalDonations,
             NextEligibleDate = nextEligible,
             EligibleNow = nextEligible is null || nextEligible <= today,
-            CallsReceivedLast30Days = recentCalls
+            CallsReceivedLast30Days = recentCalls,
+            Latitude = donor.Location?.Y,
+            Longitude = donor.Location?.X
         });
     }
 

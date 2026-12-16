@@ -107,6 +107,26 @@ class DonorRepository {
       throw Exception(readErrorMessage(res, 'Không gửi được phản hồi'));
     }
   }
+
+  /// Lay tuyen duong that tu nha den benh vien (OSRM qua may chu).
+  /// CHI dung de ve len ban do. May chu tra 503 neu OSRM loi hoac mat mang.
+  Future<RouteInfo> fetchRoute({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+  }) async {
+    final res = await _dio.get('/routes', queryParameters: {
+      'fromLat': fromLat,
+      'fromLng': fromLng,
+      'toLat': toLat,
+      'toLng': toLng,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không lấy được tuyến đường'));
+    }
+    return RouteInfo.fromJson(res.data as Map<String, dynamic>);
+  }
 }
 
 final donorRepositoryProvider = Provider((ref) => DonorRepository());

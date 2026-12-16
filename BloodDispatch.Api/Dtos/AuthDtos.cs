@@ -81,6 +81,11 @@ public sealed class DonorProfileDto
     public bool EligibleNow { get; set; }
 
     public int CallsReceivedLast30Days { get; set; }
+
+    /// <summary>Vi do nha, chi dung lam diem xuat phat khi ve duong di tren ung dung.</summary>
+    public double? Latitude { get; set; }
+    /// <summary>Kinh do nha.</summary>
+    public double? Longitude { get; set; }
 }
 
 public sealed class AvailabilityDto

@@ -37,6 +37,10 @@ public sealed class CallsController : ControllerBase
     /// Chi lay loi goi con han VA yeu cau mau con mo: yeu cau da du mau
     /// thi khong hien nua, tranh nguoi hien dong y roi den noi moi biet
     /// benh vien khong can.
+    ///
+    /// HospitalLatitude / HospitalLongitude: toa do benh vien, ung dung
+    /// CHI dung de ve duong di (nut "Chi duong"). Kieu geography luu
+    /// Point(X = kinh do, Y = vi do).
     /// </summary>
     [HttpGet("pending")]
     public async Task<ActionResult<object>> GetPending(CancellationToken ct)
@@ -60,6 +64,8 @@ public sealed class CallsController : ControllerBase
                 HospitalName = c.CallRound.BloodRequest.Hospital.Name,
                 HospitalAddress = c.CallRound.BloodRequest.Hospital.AddressText,
                 HospitalPhone = c.CallRound.BloodRequest.Hospital.Phone,
+                HospitalLatitude = (double?)c.CallRound.BloodRequest.Hospital.Location.Y,
+                HospitalLongitude = (double?)c.CallRound.BloodRequest.Hospital.Location.X,
                 BloodGroup = c.CallRound.BloodRequest.BloodGroup,
                 RhFactor = c.CallRound.BloodRequest.RhFactor,
                 Priority = c.CallRound.BloodRequest.Priority,

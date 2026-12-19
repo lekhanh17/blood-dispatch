@@ -17,6 +17,12 @@ namespace BloodDispatch.Api.Services;
 //
 // "Sap het han": nguong de canh bao som, do du an chon (khong phai quy
 // dinh): tieu cau 1 ngay, huyet tuong 30 ngay, con lai 7 ngay.
+//
+// Nguong so ngay cung ung (muc 6.8), cung do du an chon, theo thoi gian
+// bao quan cua tung che pham (tieu cau song 5 ngay thi khong the doi du 7):
+//   - mau toan phan / hong cau: duoi 7 ngay sap thieu, duoi 14 can theo doi;
+//   - tieu cau: duoi 2 ngay sap thieu, duoi 3 can theo doi;
+//   - huyet tuong: duoi 14 ngay sap thieu, duoi 30 can theo doi.
 // =====================================================================
 
 public static class ComponentInfo
@@ -51,6 +57,22 @@ public static class ComponentInfo
         BloodComponent.Platelets => 1,
         BloodComponent.Plasma => 30,
         _ => 7
+    };
+
+    /// <summary>So ngay cung ung duoi muc nay: "sap thieu" (muc 6.8).</summary>
+    public static int ShortageDays(BloodComponent c) => c switch
+    {
+        BloodComponent.Platelets => 2,
+        BloodComponent.Plasma => 14,
+        _ => 7
+    };
+
+    /// <summary>So ngay cung ung duoi muc nay: "can theo doi" (muc 6.8).</summary>
+    public static int WatchDays(BloodComponent c) => c switch
+    {
+        BloodComponent.Platelets => 3,
+        BloodComponent.Plasma => 30,
+        _ => 14
     };
 
     /// <summary>Han dung goi y cho lo nhap hom nay.</summary>

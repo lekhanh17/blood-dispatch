@@ -132,6 +132,15 @@ class DispatcherDashboardScreen extends ConsumerWidget {
                   items: h.actionItems,
                   onOpen: (ActionItem a) => _openRequest(context, ref, a),
                 ),
+                // Muc 6.8: chi hien khi co nhom sap thieu / can theo doi -
+                // khong co thi khong chiem cho tren trang chu.
+                if (h.supplyAlerts.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xxl),
+                  SupplyAlertSection(
+                    alerts: h.supplyAlerts,
+                    onOpen: () => _openInventory(context, ref),
+                  ),
+                ],
                 if (h.inventory.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.xxl),
                   _InventorySection(
@@ -570,6 +579,107 @@ class _ActionCard extends StatelessWidget {
 // =====================================================================
 // 4. KHO MAU TOM TAT
 // =====================================================================
+/// Chu so ngay cung ung tren the canh bao: "~1,5 ngày" / "Đã hết".
+String supplyAlertDays(SupplyAlert a) =>
+    a.daysOfSupply <= 0 ? 'Đã hết' : formatSupplyDays(a.daysOfSupply);
+
+/// Khoi "Sắp thiếu máu" tren trang chu dieu phoi vien (muc 6.8).
+class SupplyAlertSection extends StatelessWidget {
+  const SupplyAlertSection({
+    super.key,
+    required this.alerts,
+    required this.onOpen,
+  });
+
+  final List<SupplyAlert> alerts;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final int shortCount = alerts.where((SupplyAlert a) => a.isShortage).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Sắp thiếu máu', style: AppText.headingLg)),
+            Pill(
+              text: '${alerts.length}',
+              background:
+                  shortCount > 0 ? AppColors.primary : AppColors.surfaceCard,
+              foreground: shortCount > 0 ? Colors.white : AppColors.ink,
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Kho hiện tại đủ bao nhiêu ngày theo mức dùng gần đây',
+          style: AppText.captionSm,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        for (final SupplyAlert a in alerts)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: _SupplyAlertRow(alert: a, onTap: onOpen),
+          ),
+      ],
+    );
+  }
+}
+
+class _SupplyAlertRow extends StatelessWidget {
+  const _SupplyAlertRow({required this.alert, required this.onTap});
+
+  final SupplyAlert alert;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final SupplyAlert a = alert;
+    final String days = supplyAlertDays(a);
+    final String level = a.isShortage ? 'Sắp thiếu' : 'Cần theo dõi';
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: '$level: ${a.bloodGroupText}, ${a.componentLabel}, '
+          'còn ${a.unitsAvailable} đơn vị, đủ $days',
+      onTap: onTap,
+      child: Pressable(
+        onTap: onTap,
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Row(
+          children: [
+            BloodBadge(a.bloodGroupText, size: 44),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(a.componentLabel, style: AppText.bodySmStrong),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Còn ${a.unitsAvailable} đơn vị · $level',
+                    style: AppText.captionSm,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              days,
+              style: AppText.bodySmStrong.copyWith(
+                color: a.isShortage ? AppColors.error : AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _InventorySection extends StatelessWidget {
   const _InventorySection({
     required this.items,

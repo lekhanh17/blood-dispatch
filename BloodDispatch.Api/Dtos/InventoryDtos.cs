@@ -28,6 +28,17 @@ public sealed class InventoryDto
 
     /// <summary>Tong so don vi da qua han con nam trong kho (chua huy).</summary>
     public int ExpiredUnits { get; set; }
+
+    // ---- Muc 6.8: du bao so ngay cung ung ----
+
+    /// <summary>Du it nhat 14 ngay du lieu de du bao.</summary>
+    public bool EnoughHistory { get; set; }
+
+    /// <summary>So ngay benh vien da dung he thong.</summary>
+    public int HistoryDays { get; set; }
+
+    /// <summary>So ngay dung de tinh trung binh (toi da 28).</summary>
+    public int ForecastWindowDays { get; set; }
 }
 
 public sealed class InventoryItemDto
@@ -54,6 +65,12 @@ public sealed class InventoryComponentDto
 
     /// <summary>Con it hon hoac bang so ngay nay thi tinh la sap het han.</summary>
     public int ExpiringSoonDays { get; set; }
+
+    /// <summary>So ngay cung ung duoi muc nay la sap thieu (muc 6.8).</summary>
+    public int ShortageDays { get; set; }
+
+    /// <summary>So ngay cung ung duoi muc nay la can theo doi (muc 6.8).</summary>
+    public int WatchDays { get; set; }
 
     public int UnitsAvailable { get; set; }
     public int ExpiringSoonUnits { get; set; }
@@ -82,6 +99,17 @@ public sealed class InventoryGroupDto
 
     /// <summary>Cac lo con don vi, theo thu tu FEFO.</summary>
     public List<InventoryLotDto> Lots { get; set; } = new();
+
+    // ---- Muc 6.8 ----
+
+    /// <summary>Tieu thu trung binh moi ngay trong cua so du bao.</summary>
+    public double AvgDailyUse { get; set; }
+
+    /// <summary>So ngay kho du dung (toi da 60). Null = khong tieu thu / chua du du lieu.</summary>
+    public double? DaysOfSupply { get; set; }
+
+    /// <summary>"NoData", "NoUsage", "Ok", "Watch" hoac "Shortage".</summary>
+    public string SupplyStatus { get; set; } = "NoData";
 }
 
 public sealed class InventoryLotDto

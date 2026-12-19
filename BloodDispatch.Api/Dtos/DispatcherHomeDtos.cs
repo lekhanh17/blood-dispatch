@@ -21,6 +21,29 @@ public sealed class DispatcherHomeDto
 
     /// <summary>Ton kho duoi muc nay to do.</summary>
     public int LowStockUnits { get; set; }
+
+    /// <summary>
+    /// Muc 6.8: nhom / che pham sap thieu hoac can theo doi, it ngay nhat
+    /// truoc. Rong khi Admin xem tat ca benh vien hoac chua du du lieu.
+    /// </summary>
+    public List<SupplyAlertDto> SupplyAlerts { get; set; } = new();
+
+    /// <summary>Benh vien du du lieu de du bao chua (muc 6.8).</summary>
+    public bool SupplyForecastReady { get; set; }
+}
+
+/// <summary>Mot canh bao sap thieu mau (muc 6.8).</summary>
+public sealed class SupplyAlertDto
+{
+    public string BloodGroupText { get; set; } = string.Empty;
+    public BloodComponent Component { get; set; }
+    public string ComponentText { get; set; } = string.Empty;
+    public int UnitsAvailable { get; set; }
+    public double AvgDailyUse { get; set; }
+    public double DaysOfSupply { get; set; }
+
+    /// <summary>"Shortage" hoac "Watch".</summary>
+    public string Status { get; set; } = string.Empty;
 }
 
 public sealed class DispatcherStatsDto

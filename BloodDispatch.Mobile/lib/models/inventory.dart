@@ -8,6 +8,27 @@
 
 import 'blood_component.dart';
 
+/// Trang thai du bao so ngay cung ung (muc 6.8) - trung chuoi may chu.
+class SupplyStatus {
+  SupplyStatus._();
+
+  static const String noData = 'NoData';
+  static const String noUsage = 'NoUsage';
+  static const String ok = 'Ok';
+  static const String watch = 'Watch';
+  static const String shortage = 'Shortage';
+}
+
+/// "~2,5 ngày" (dau phay thap phan kieu Viet), ">60" thi "trên 60 ngày".
+String formatSupplyDays(double days) {
+  if (days >= 60) return 'trên 60 ngày';
+  if (days <= 0) return 'đã hết';
+  final String n = days == days.roundToDouble()
+      ? days.toStringAsFixed(0)
+      : days.toStringAsFixed(1).replaceAll('.', ',');
+  return '~$n ngày';
+}
+
 class InventoryItem {
   /// "A", "B", "AB", "O" - giu nguyen chuoi may chu gui de gui lai.
   final String bloodGroup;
@@ -89,6 +110,15 @@ class InventoryGroup {
   /// Cac lo con don vi, theo thu tu FEFO (het han som truoc).
   final List<InventoryLot> lots;
 
+  // ---- Muc 6.8 ----
+  final double avgDailyUse;
+
+  /// Null = khong tieu thu hoac chua du du lieu.
+  final double? daysOfSupply;
+
+  /// Xem SupplyStatus.
+  final String supplyStatus;
+
   const InventoryGroup({
     required this.bloodGroup,
     required this.rhFactor,
@@ -98,6 +128,9 @@ class InventoryGroup {
     required this.expiredUnits,
     required this.nearestExpiry,
     required this.lots,
+    this.avgDailyUse = 0,
+    this.daysOfSupply,
+    this.supplyStatus = SupplyStatus.noData,
   });
 
   factory InventoryGroup.fromJson(Map<String, dynamic> j) => InventoryGroup(
@@ -111,6 +144,9 @@ class InventoryGroup {
         lots: ((j['lots'] ?? const <dynamic>[]) as List)
             .map((e) => InventoryLot.fromJson(e as Map<String, dynamic>))
             .toList(),
+        avgDailyUse: (j['avgDailyUse'] as num?)?.toDouble() ?? 0,
+        daysOfSupply: (j['daysOfSupply'] as num?)?.toDouble(),
+        supplyStatus: (j['supplyStatus'] ?? SupplyStatus.noData) as String,
       );
 }
 
@@ -125,11 +161,17 @@ class InventoryComponent {
   final int expiredUnits;
   final List<InventoryGroup> groups;
 
+  /// Nguong so ngay cung ung (muc 6.8).
+  final int shortageDays;
+  final int watchDays;
+
   const InventoryComponent({
     required this.component,
     required this.componentText,
     required this.shelfLifeDays,
     required this.expiringSoonDays,
+    this.shortageDays = 0,
+    this.watchDays = 0,
     required this.unitsAvailable,
     required this.expiringSoonUnits,
     required this.expiredUnits,
@@ -145,6 +187,8 @@ class InventoryComponent {
         componentText: (j['componentText'] ?? '') as String,
         shelfLifeDays: (j['shelfLifeDays'] ?? 0) as int,
         expiringSoonDays: (j['expiringSoonDays'] ?? 0) as int,
+        shortageDays: (j['shortageDays'] ?? 0) as int,
+        watchDays: (j['watchDays'] ?? 0) as int,
         unitsAvailable: (j['unitsAvailable'] ?? 0) as int,
         expiringSoonUnits: (j['expiringSoonUnits'] ?? 0) as int,
         expiredUnits: (j['expiredUnits'] ?? 0) as int,
@@ -166,12 +210,20 @@ class Inventory {
   /// Don vi da qua han con nam trong kho (chua huy).
   final int expiredUnits;
 
+  // ---- Muc 6.8 ----
+  final bool enoughHistory;
+  final int historyDays;
+  final int forecastWindowDays;
+
   const Inventory({
     required this.hospitalId,
     required this.hospitalName,
     required this.items,
     this.components = const <InventoryComponent>[],
     this.expiredUnits = 0,
+    this.enoughHistory = false,
+    this.historyDays = 0,
+    this.forecastWindowDays = 0,
   });
 
   factory Inventory.fromJson(Map<String, dynamic> j) => Inventory(
@@ -184,6 +236,9 @@ class Inventory {
             .map((e) => InventoryComponent.fromJson(e as Map<String, dynamic>))
             .toList(),
         expiredUnits: (j['expiredUnits'] ?? 0) as int,
+        enoughHistory: (j['enoughHistory'] ?? false) as bool,
+        historyDays: (j['historyDays'] ?? 0) as int,
+        forecastWindowDays: (j['forecastWindowDays'] ?? 0) as int,
       );
 
   /// Che pham theo ma; null neu may chu khong tra.

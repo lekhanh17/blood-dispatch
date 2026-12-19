@@ -19,6 +19,9 @@ import '../providers/inventory_provider.dart';
 // He thong lay mau trong kho truoc khi goi nguoi hien (lo het han som lay
 // truoc, lo qua han khong bao gio duoc lay), nen so lieu o day quyet dinh
 // truc tiep so lan lam phien nguoi hien.
+//
+// Muc 6.8: moi nhom con hien "du ~N ngay" - so ngay cung ung tinh tu muc
+// dung trung binh theo thu trong tuan, co tru lo se het han giua chung.
 // =====================================================================
 
 /// Chu mo ta han dung cua mot lo.
@@ -41,6 +44,41 @@ String groupSubtitle(InventoryGroup g) {
   return d == null
       ? 'Chưa nhập hạn dùng'
       : 'Hạn gần nhất ${DateFormat('dd/MM').format(d)}';
+}
+
+/// "1,5" - so thap phan kieu Viet, bo ",0".
+String _num(double v) => v == v.roundToDouble()
+    ? v.toStringAsFixed(0)
+    : v.toStringAsFixed(1).replaceAll('.', ',');
+
+/// Dong so ngay cung ung cua mot nhom (muc 6.8). Null khi khong co gi dang
+/// noi: chua du du lieu (da co ghi chu o dau trang) hoac khong ai dung -
+/// "khong dung" lap lai 8 lan chi gay nhieu.
+String? supplyLine(InventoryGroup g) {
+  final double? d = g.daysOfSupply;
+  if (d == null) return null;
+  if (g.supplyStatus != SupplyStatus.ok &&
+      g.supplyStatus != SupplyStatus.watch &&
+      g.supplyStatus != SupplyStatus.shortage) {
+    return null;
+  }
+  final String use = 'dùng ${_num(g.avgDailyUse)}/ngày';
+  final String days = d <= 0 ? 'Đã hết' : 'Đủ ${formatSupplyDays(d)}';
+  final String prefix = g.supplyStatus == SupplyStatus.shortage
+      ? 'Sắp thiếu · '
+      : '';
+  return '$prefix$days · $use';
+}
+
+/// Ghi chu cach tinh / ly do chua du bao, hien duoi ten che pham.
+String forecastNote(Inventory inv, InventoryComponent c) {
+  if (!inv.enoughHistory) {
+    return 'Chưa dự báo số ngày cung ứng: cần ít nhất 14 ngày dữ liệu '
+        '(hiện có ${inv.historyDays} ngày).';
+  }
+  return 'Số ngày cung ứng tính theo mức dùng ${inv.forecastWindowDays} ngày '
+      'qua, từng thứ trong tuần. Dưới ${c.shortageDays} ngày là sắp thiếu, '
+      'dưới ${c.watchDays} ngày cần theo dõi.';
 }
 
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -294,6 +332,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             ' · hạn gợi ý khi nhập: ${comp.shelfLifeDays} ngày',
             style: AppText.captionSm,
           ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(forecastNote(data, comp), style: AppText.captionSm),
           const SizedBox(height: AppSpacing.lg),
           for (final InventoryGroup g in comp.groups)
             Padding(
@@ -318,10 +358,14 @@ class _GroupRow extends StatelessWidget {
     final InventoryGroup g = group;
     final bool warnExpired = g.expiredUnits > 0;
     final bool warnSoon = !warnExpired && g.expiringSoonUnits > 0;
+    final String? supply = supplyLine(g);
+    final bool short = g.supplyStatus == SupplyStatus.shortage;
+    final bool watch = g.supplyStatus == SupplyStatus.watch;
 
     return Semantics(
       button: true,
-      label: '${g.bloodGroupText}: ${g.unitsAvailable} đơn vị. ${groupSubtitle(g)}',
+      label: '${g.bloodGroupText}: ${g.unitsAvailable} đơn vị. ${groupSubtitle(g)}'
+          '${supply == null ? '' : '. $supply'}',
       excludeSemantics: true,
       onTap: onTap,
       child: Pressable(
@@ -366,6 +410,35 @@ class _GroupRow extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (supply != null) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        // Chi danh dau khi can chu y; muc on de mau nhat cho
+                        // mat khong bi keo vao 8 dong cung luc.
+                        if (short || watch) ...[
+                          Icon(
+                            Icons.trending_down,
+                            size: 14,
+                            color: short ? AppColors.error : AppColors.ink,
+                          ),
+                          const SizedBox(width: AppSpacing.xxs),
+                        ],
+                        Flexible(
+                          child: Text(
+                            supply,
+                            style: AppText.captionSm.copyWith(
+                              color: short
+                                  ? AppColors.error
+                                  : (watch ? AppColors.ink : AppColors.mute),
+                              fontWeight:
+                                  short || watch ? FontWeight.w700 : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

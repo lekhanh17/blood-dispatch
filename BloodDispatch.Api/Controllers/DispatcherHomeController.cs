@@ -36,6 +36,9 @@ public sealed class DispatcherHomeController : ControllerBase
 
     private const int DeadlineSoonMinutes = 60;
     private const int LowStockUnits = 5;
+
+    /// <summary>So canh bao sap thieu hien toi da o trang chu (muc 6.8).</summary>
+    private const int MaxSupplyAlerts = 6;
     private const int MaxActionItems = 10;
 
     /// <summary>Nguoi tu huy trong khoang nay moi hien o muc "Can xu ly ngay".</summary>
@@ -158,6 +161,8 @@ public sealed class DispatcherHomeController : ControllerBase
         // --- Kho mau (chi khi xem mot benh vien) ---
         string hospitalName = "Tat ca benh vien";
         var inventory = new List<InventoryItemDto>();
+        var supplyAlerts = new List<SupplyAlertDto>();
+        bool forecastReady = false;
 
         if (hid is { } h4)
         {
@@ -183,6 +188,28 @@ public sealed class DispatcherHomeController : ControllerBase
                     UpdatedAt = row?.UpdatedAt
                 };
             }).ToList();
+
+            // Muc 6.8: canh bao sap thieu - sap thieu truoc, it ngay truoc.
+            var forecast = await SupplyForecaster.LoadAsync(_db, h4, now, ct);
+            forecastReady = forecast.EnoughHistory;
+            supplyAlerts = forecast.Items
+                .Where(kv => kv.Value.Status is SupplyForecaster.Status.Shortage or SupplyForecaster.Status.Watch
+                          && kv.Value.DaysOfSupply is not null)
+                .OrderBy(kv => kv.Value.Status == SupplyForecaster.Status.Shortage ? 0 : 1)
+                .ThenBy(kv => kv.Value.DaysOfSupply)
+                .ThenBy(kv => kv.Key.Component)
+                .Take(MaxSupplyAlerts)
+                .Select(kv => new SupplyAlertDto
+                {
+                    BloodGroupText = FormatGroup(kv.Key.Group, kv.Key.Rh),
+                    Component = kv.Key.Component,
+                    ComponentText = ComponentInfo.Text(kv.Key.Component),
+                    UnitsAvailable = kv.Value.UnitsAvailable,
+                    AvgDailyUse = kv.Value.AvgDailyUse,
+                    DaysOfSupply = kv.Value.DaysOfSupply!.Value,
+                    Status = kv.Value.Status.ToString()
+                })
+                .ToList();
         }
 
         return Ok(new DispatcherHomeDto
@@ -192,7 +219,9 @@ public sealed class DispatcherHomeController : ControllerBase
             Stats = stats,
             ActionItems = actionItems,
             Inventory = inventory,
-            LowStockUnits = LowStockUnits
+            LowStockUnits = LowStockUnits,
+            SupplyAlerts = supplyAlerts,
+            SupplyForecastReady = forecastReady
         });
     }
 

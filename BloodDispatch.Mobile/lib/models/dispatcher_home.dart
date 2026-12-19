@@ -17,6 +17,12 @@ class DispatcherHome {
 
   final int lowStockUnits;
 
+  /// Muc 6.8: nhom / che pham sap thieu hoac can theo doi, it ngay truoc.
+  final List<SupplyAlert> supplyAlerts;
+
+  /// Benh vien du du lieu de du bao chua.
+  final bool supplyForecastReady;
+
   const DispatcherHome({
     required this.hospitalId,
     required this.hospitalName,
@@ -24,6 +30,8 @@ class DispatcherHome {
     required this.actionItems,
     required this.inventory,
     required this.lowStockUnits,
+    this.supplyAlerts = const <SupplyAlert>[],
+    this.supplyForecastReady = false,
   });
 
   factory DispatcherHome.fromJson(Map<String, dynamic> j) => DispatcherHome(
@@ -38,6 +46,48 @@ class DispatcherHome {
             .map((e) => InventoryItem.fromJson(e as Map<String, dynamic>))
             .toList(),
         lowStockUnits: (j['lowStockUnits'] ?? 5) as int,
+        supplyAlerts: ((j['supplyAlerts'] ?? const <dynamic>[]) as List)
+            .map((e) => SupplyAlert.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        supplyForecastReady: (j['supplyForecastReady'] ?? false) as bool,
+      );
+}
+
+/// Mot canh bao sap thieu mau (muc 6.8).
+class SupplyAlert {
+  final String bloodGroupText;
+  final String component;
+  final String componentText;
+  final int unitsAvailable;
+  final double avgDailyUse;
+  final double daysOfSupply;
+
+  /// SupplyStatus.shortage hoac SupplyStatus.watch.
+  final String status;
+
+  const SupplyAlert({
+    required this.bloodGroupText,
+    required this.component,
+    required this.componentText,
+    required this.unitsAvailable,
+    required this.avgDailyUse,
+    required this.daysOfSupply,
+    required this.status,
+  });
+
+  bool get isShortage => status == SupplyStatus.shortage;
+
+  String get componentLabel =>
+      componentText.isNotEmpty ? componentText : BloodComponents.label(component);
+
+  factory SupplyAlert.fromJson(Map<String, dynamic> j) => SupplyAlert(
+        bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        component: BloodComponents.parse(j['component']),
+        componentText: (j['componentText'] ?? '') as String,
+        unitsAvailable: (j['unitsAvailable'] ?? 0) as int,
+        avgDailyUse: (j['avgDailyUse'] as num?)?.toDouble() ?? 0,
+        daysOfSupply: (j['daysOfSupply'] as num?)?.toDouble() ?? 0,
+        status: (j['status'] ?? SupplyStatus.watch) as String,
       );
 }
 

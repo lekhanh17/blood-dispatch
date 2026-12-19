@@ -237,7 +237,11 @@ public sealed class InventoryController : ControllerBase
 
         if (hospitalName is null) return null;
 
-        var today = Today(DateTimeOffset.Now);
+        var now = DateTimeOffset.Now;
+        var today = Today(now);
+
+        // Muc 6.8: so ngay cung ung theo nhom / che pham.
+        var forecast = await SupplyForecaster.LoadAsync(_db, hospitalId, now, ct);
 
         var rows = await _db.BloodInventories
             .AsNoTracking()
@@ -253,6 +257,7 @@ public sealed class InventoryController : ControllerBase
                 var lots = rows.Where(r => r.Component == c && r.BloodGroup == g.Group && r.RhFactor == g.Rh)
                                .ToList();
                 var usable = lots.Where(l => l.UnitsAvailable > 0 && !InventoryStore.IsExpired(l, today)).ToList();
+                var f = forecast.Items.GetValueOrDefault((g.Group, g.Rh, c));
 
                 return new InventoryGroupDto
                 {
@@ -277,7 +282,14 @@ public sealed class InventoryController : ControllerBase
                             DaysLeft = l.ExpiryDate is { } d ? d.DayNumber - today.DayNumber : null,
                             UpdatedAt = l.UpdatedAt
                         })
-                        .ToList()
+                        .ToList(),
+                    // Khong co ton va khong tieu thu: khong co gi de du bao.
+                    AvgDailyUse = f?.AvgDailyUse ?? 0,
+                    DaysOfSupply = f?.DaysOfSupply,
+                    SupplyStatus = (f?.Status
+                                    ?? (forecast.EnoughHistory
+                                        ? SupplyForecaster.Status.NoUsage
+                                        : SupplyForecaster.Status.NoData)).ToString()
                 };
             }).ToList();
 
@@ -287,6 +299,8 @@ public sealed class InventoryController : ControllerBase
                 ComponentText = ComponentInfo.Text(c),
                 ShelfLifeDays = ComponentInfo.ShelfLifeDays(c),
                 ExpiringSoonDays = soonDays,
+                ShortageDays = ComponentInfo.ShortageDays(c),
+                WatchDays = ComponentInfo.WatchDays(c),
                 UnitsAvailable = groups.Sum(g => g.UnitsAvailable),
                 ExpiringSoonUnits = groups.Sum(g => g.ExpiringSoonUnits),
                 ExpiredUnits = groups.Sum(g => g.ExpiredUnits),
@@ -316,7 +330,10 @@ public sealed class InventoryController : ControllerBase
             HospitalName = hospitalName,
             Items = items,
             Components = components,
-            ExpiredUnits = components.Sum(c => c.ExpiredUnits)
+            ExpiredUnits = components.Sum(c => c.ExpiredUnits),
+            EnoughHistory = forecast.EnoughHistory,
+            HistoryDays = forecast.HistoryDays,
+            ForecastWindowDays = forecast.WindowDays
         };
     }
 

@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Diagnostics;
+using System.Text.Json;
 using BloodDispatch.Api.Dtos;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Domain.Enums;
@@ -21,7 +22,8 @@ namespace BloodDispatch.Api.Services;
 //   Buoc 1  Leo thang dan: dung nhom mau -> nhom tuong thich -> noi rong
 //           ban kinh. Dung lai o bac dau tien giai duoc.
 //   Buoc 2  Ghi CallRound + Calls + DecisionLog trong MOT giao dich.
-//   Buoc 3  Day thong bao cho nhung nguoi duoc chon.
+//   Buoc 3  Day thong bao cho nhung nguoi duoc chon - chay NEN, khong
+//           bat ung dung cho (xem QueueNotifications).
 //
 // Rang buoc cung C1-C4 KHONG BAO GIO duoc noi long qua cac bac leo thang.
 // Leo thang chi mo rong pham vi tim kiem, khong ha chuan an toan y te.
@@ -32,7 +34,7 @@ public sealed class DispatchService
     private readonly AppDbContext _db;
     private readonly DispatchSolver _solver;
     private readonly SolverTuning _tuning;
-    private readonly INotificationSender _notifier;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DispatchService> _logger;
 
     /// <summary>Toc do di chuyen trung binh trong do thi, km/h.</summary>
@@ -58,17 +60,19 @@ public sealed class DispatchService
 
     private const double MaxRadiusMeters = 50_000;
 
+    // Gui thong bao chay nen nen can tao scope rieng: AppDbContext cua
+    // request se bi huy ngay khi tra ket qua cho ung dung.
     public DispatchService(
         AppDbContext db,
         DispatchSolver solver,
         SolverTuning tuning,
-        INotificationSender notifier,
+        IServiceScopeFactory scopeFactory,
         ILogger<DispatchService> logger)
     {
         _db = db;
         _solver = solver;
         _tuning = tuning;
-        _notifier = notifier;
+        _scopeFactory = scopeFactory;
         _logger = logger;
     }
 
@@ -76,6 +80,9 @@ public sealed class DispatchService
     public async Task<DispatchResponseDto> DispatchAsync(Guid requestId, CancellationToken ct = default)
     {
         var now = DateTimeOffset.Now;
+
+        // Do thoi gian tung chang de biet cham o dau khi ung dung bao timeout
+        var sw = Stopwatch.StartNew();
 
         var request = await _db.BloodRequests
             .Include(r => r.Hospital)
@@ -221,6 +228,13 @@ public sealed class DispatchService
         // (cong thuc tay khong dung toi). Tinh trong mot nam gan nhat.
         var histories = await LoadHistoriesAsync(now, ct);
 
+        long loadMs = sw.ElapsedMilliseconds;
+
+        // Ghi ngay sau khi nap, de du buoc sau co loi van biet phan nap mat bao lau
+        _logger.LogInformation(
+            "Yeu cau {RequestId}: nap du lieu mat {LoadMs} ms ({Donors} nguoi hien trong 50 km, {Histories} nguoi co lich su loi goi)",
+            requestId, loadMs, donorRows.Count, histories.Count);
+
         var today = DateOnly.FromDateTime(now.Date);
 
         // Toa do tra ve cho ung dung ve ban do. Giu rieng o day thay vi
@@ -294,8 +308,9 @@ public sealed class DispatchService
             var attempt = _solver.Solve(solverInput, pool, options, now);
 
             _logger.LogInformation(
-                "Yeu cau {RequestId} bac {Level}: {Pool} ung vien, {Eligible} hop le, {Status}",
-                requestId, level, attempt.CandidatePoolSize, attempt.EligibleCount, attempt.SolverStatus);
+                "Yeu cau {RequestId} bac {Level}: {Pool} ung vien, {Eligible} hop le, {Status}, giai {SolverMs} ms",
+                requestId, level, attempt.CandidatePoolSize, attempt.EligibleCount, attempt.SolverStatus,
+                attempt.SolverDurationMs);
 
             result = attempt;
             usedLevel = level;
@@ -304,6 +319,8 @@ public sealed class DispatchService
 
             if (attempt.IsFeasible) break;
         }
+
+        long solveMs = sw.ElapsedMilliseconds - loadMs;
 
         if (result is null)
             return new DispatchResponseDto
@@ -318,10 +335,20 @@ public sealed class DispatchService
         // -------------------------------------------------------------
         // Khong kha thi o moi bac - he thong phai biet noi khong.
         // -------------------------------------------------------------
+        // Tu day tro di la buoc GHI. Khong dung token huy cua request nua:
+        // bo giai da chay xong, neu ung dung vua het thoi gian cho thi van ghi
+        // tron ven ket qua. Dieu phoi vien mo lai man chi tiet yeu cau se thay
+        // dot goi, thay vi mat trang ca ket qua lan thong bao.
+        var write = CancellationToken.None;
+
         if (!result.IsFeasible)
         {
             request.EscalationLevel = usedLevel;
-            await _db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(write);
+
+            _logger.LogInformation(
+                "Yeu cau {RequestId}: khong kha thi sau {TotalMs} ms (nap du lieu {LoadMs} ms, giai {SolveMs} ms)",
+                requestId, sw.ElapsedMilliseconds, loadMs, solveMs);
 
             return new DispatchResponseDto
             {
@@ -350,7 +377,7 @@ public sealed class DispatchService
         // -------------------------------------------------------------
         int nextRound = await _db.CallRounds
             .Where(r => r.BloodRequestId == requestId)
-            .CountAsync(ct) + 1;
+            .CountAsync(write) + 1;
 
         var callRound = new CallRound
         {
@@ -391,7 +418,7 @@ public sealed class DispatchService
                 _solver.EstimatorName, _tuning)
         };
 
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        await using (var tx = await _db.Database.BeginTransactionAsync(write))
         {
             _db.CallRounds.Add(callRound);
             _db.Calls.AddRange(calls);
@@ -399,15 +426,26 @@ public sealed class DispatchService
 
             request.EscalationLevel = usedLevel;
 
-            await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            await _db.SaveChangesAsync(write);
+            await tx.CommitAsync(write);
         }
+
+        _logger.LogInformation(
+            "Yeu cau {RequestId}: dieu phoi xong sau {TotalMs} ms (nap du lieu {LoadMs} ms, giai {SolveMs} ms, ghi CSDL {SaveMs} ms), goi {Count} nguoi",
+            requestId, sw.ElapsedMilliseconds, loadMs, solveMs,
+            sw.ElapsedMilliseconds - loadMs - solveMs, calls.Count);
 
         // -------------------------------------------------------------
         // BUOC 3 - day thong bao. Nam NGOAI giao dich: thong bao that bai
         // khong duoc phep lam quay lui du lieu da ghi.
+        //
+        // Chay NEN thay vi await: gui Firebase cho vai chuc thiet bi co the
+        // mat nhieu giay, cong voi thoi gian giai de vuot 30 giay cho cua
+        // ung dung. Ngoai ra, neu ung dung da bo cuoc (timeout) thi token huy
+        // cua request se huy luon viec gui - nguoi hien khong nhan duoc gi du
+        // loi goi da ghi. Chay nen voi CancellationToken.None tranh ca hai.
         // -------------------------------------------------------------
-        await _notifier.SendCallsAsync(request, calls, ct);
+        QueueNotifications(request.Id, calls.Select(c => c.Id).ToList());
 
         var callByDonor = calls.ToDictionary(c => c.DonorId, c => c.Id);
 
@@ -447,6 +485,48 @@ public sealed class DispatchService
                 Reason = s.Explain()
             }).ToList()
         };
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Gui thong bao cho cac loi goi vua ghi, chay nen trong scope rieng.
+    /// Nap lai yeu cau va loi goi tu CSDL vi DbContext cua request se bi
+    /// huy truoc khi viec gui xong. Loi chi ghi log, khong nem ra ngoai.
+    /// Gioi han: may chu tat dung luc dang gui thi phan chua gui bi mat -
+    /// nguoi hien van thay loi goi nho the "Loi goi" tu tai lai moi 30 giay.
+    /// </summary>
+    private void QueueNotifications(Guid requestId, IReadOnlyList<Guid> callIds)
+    {
+        if (callIds.Count == 0) return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var notifier = scope.ServiceProvider.GetRequiredService<INotificationSender>();
+
+                var request = await db.BloodRequests
+                    .Include(r => r.Hospital)
+                    .FirstAsync(r => r.Id == requestId);
+
+                var calls = await db.Calls
+                    .Where(c => callIds.Contains(c.Id))
+                    .ToListAsync();
+
+                var sw = Stopwatch.StartNew();
+                await notifier.SendCallsAsync(request, calls, CancellationToken.None);
+
+                _logger.LogInformation(
+                    "Yeu cau {RequestId}: gui thong bao cho {Count} loi goi mat {Ms} ms",
+                    requestId, calls.Count, sw.ElapsedMilliseconds);
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Khong gui duoc thong bao nen cho yeu cau {RequestId}", requestId);
+            }
+        });
     }
 
     // -----------------------------------------------------------------

@@ -107,15 +107,25 @@ var pinnedDonorIds = builder.Configuration
     .GetSection("Dispatch:PinnedDonorIds")
     .Get<Guid[]>() ?? Array.Empty<Guid>();
 
+// Muc 6.9 - kha nang dat kham q_i trong rang buoc C6 (p_i * q_i >= alpha * n).
+// Mac dinh TAT. Hai ti le la gia dinh, can hieu chinh khi co du lieu that.
+ScreeningPassModel? screeningPass = builder.Configuration.GetValue("Dispatch:ScreeningPass:Enabled", false)
+    ? new ScreeningPassModel(
+        builder.Configuration.GetValue("Dispatch:ScreeningPass:FirstTimeRate", 0.8),
+        builder.Configuration.GetValue("Dispatch:ScreeningPass:RepeatRate", 0.9))
+    : null;
+
 tuning = tuning with
 {
     EnforceCallLimit = builder.Configuration.GetValue("Dispatch:EnforceCallLimit", true),
-    PinnedDonorIds = pinnedDonorIds.ToHashSet()
+    PinnedDonorIds = pinnedDonorIds.ToHashSet(),
+    ScreeningPass = screeningPass
 };
 builder.Services.AddSingleton(tuning);
 
 // Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
 builder.Services.AddScoped<DispatchService>();
+builder.Services.AddScoped<ArrivalPrepService>();
 builder.Services.AddScoped<TokenService>();
 
 // --- Thong bao day ---

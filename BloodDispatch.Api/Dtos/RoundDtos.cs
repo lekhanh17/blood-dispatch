@@ -75,6 +75,17 @@ public sealed class CallDto
     public string? CancelReasonText { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
 
+    // ---- Muc 6.9 (chi co gia tri khi dang "Da nhan loi") ----
+
+    /// <summary>Gio den du kien: nguoi hien bao, hoac uoc tinh tu luc nhan loi.</summary>
+    public DateTimeOffset? ExpectedArrivalAt { get; set; }
+
+    /// <summary>true = gio do nguoi hien tu bao.</summary>
+    public bool EtaReportedByDonor { get; set; }
+
+    /// <summary>Null = chua khai phieu; "Submitted" = da khai; "Flagged" = co diem can luu y.</summary>
+    public string? PreScreeningStatus { get; set; }
+
     /// <summary>
     /// Ho ten va so dien thoai THAT - chi co khi nguoi nay da nhan loi
     /// (Accepted / Donated / NoShow). Truoc do dieu phoi vien chi thay ma

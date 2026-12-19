@@ -74,4 +74,49 @@ public static class CallHousekeeping
 
         return new Result(stalePending.Count, staleAccepted.Count);
     }
+
+    // -----------------------------------------------------------------
+    // XOA PHIEU KHAI TRUOC (muc 6.9)
+    //
+    // Phieu khai truoc la du lieu suc khoe, chi co ich trong luc nguoi hien
+    // dang den. Loi goi da ket thuc (da hien, khong den, huy, ca dong...) va
+    // phieu gui tu hon 24 gio truoc thi xoa han. 24 gio de nhan vien van mo
+    // lai duoc phieu neu can doi chieu ngay trong ca.
+    // -----------------------------------------------------------------
+
+    /// <summary>Thoi gian giu phieu khai truoc sau lan gui cuoi.</summary>
+    public static readonly TimeSpan PreScreeningRetention = TimeSpan.FromHours(24);
+
+    /// <summary>So phieu xoa toi da moi lan quet, de lan quet luon ngan.</summary>
+    public const int PurgeBatchSize = 500;
+
+    public static async Task<int> PurgePreScreeningsAsync(
+        AppDbContext db, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var before = now - PreScreeningRetention;
+
+        var old = await db.PreScreenings
+            .Where(p => p.SubmittedAt < before
+                     && p.Call.ResponseStatus != CallResponseStatus.Accepted)
+            .OrderBy(p => p.SubmittedAt)
+            .Take(PurgeBatchSize)
+            .ToListAsync(ct);
+
+        if (old.Count == 0) return 0;
+
+        db.PreScreenings.RemoveRange(old);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Phieu vua bi xoa o noi khac (vd. hai may chu cung quet). Lan sau quet lai.
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
+        return old.Count;
+    }
 }

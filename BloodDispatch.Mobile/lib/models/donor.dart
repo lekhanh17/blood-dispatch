@@ -89,6 +89,13 @@ class PendingCall {
   final double? hospitalLatitude;
   final double? hospitalLongitude;
 
+  /// Muc 6.9 - chi co o danh sach "dang den" (/calls/active).
+  /// Gio den nguoi hien da bao; null = chua bao.
+  final DateTime? etaAt;
+
+  /// Luc gui phieu khai truoc gan nhat; null = chua khai.
+  final DateTime? preScreeningSubmittedAt;
+
   const PendingCall({
     required this.id,
     required this.requestId,
@@ -105,7 +112,11 @@ class PendingCall {
     required this.expiresAt,
     this.hospitalLatitude,
     this.hospitalLongitude,
+    this.etaAt,
+    this.preScreeningSubmittedAt,
   });
+
+  bool get hasPreScreening => preScreeningSubmittedAt != null;
 
   /// So phut con lai de tra loi truoc khi loi goi het han.
   int get minutesToRespond => expiresAt.difference(DateTime.now()).inMinutes;
@@ -133,6 +144,10 @@ class PendingCall {
         expiresAt: DateTime.parse(j['expiresAt'] as String),
         hospitalLatitude: (j['hospitalLatitude'] as num?)?.toDouble(),
         hospitalLongitude: (j['hospitalLongitude'] as num?)?.toDouble(),
+        etaAt: j['etaAt'] == null ? null : DateTime.tryParse(j['etaAt'] as String),
+        preScreeningSubmittedAt: j['preScreeningSubmittedAt'] == null
+            ? null
+            : DateTime.tryParse(j['preScreeningSubmittedAt'] as String),
       );
 }
 

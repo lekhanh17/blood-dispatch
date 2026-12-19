@@ -287,7 +287,10 @@ public sealed class DispatchService
                     Age = CalculateAge(d.DateOfBirth, today),
                     WeightKg = d.WeightKg,
                     Gender = d.Gender,
-                    History = histories.GetValueOrDefault(d.Id)
+                    History = histories.GetValueOrDefault(d.Id),
+                    // Muc 6.9: 1,0 khi chua bat Dispatch:ScreeningPass.
+                    ScreeningPassProbability =
+                        _tuning.ScreeningPassFor(WeeksSince(d.LastDonationDate, today))
                 }
             })
             .ToList();
@@ -993,9 +996,7 @@ public sealed class DispatchService
     ///   - 2601 / 2627: trung chi muc duy nhat (UX_Calls_Donor_Live)
     ///   - DbUpdateConcurrencyException: ResponseStatus vua bi doi o noi khac
     /// </summary>
-    private static bool IsWriteConflict(DbUpdateException e) =>
-        e is DbUpdateConcurrencyException
-        || e.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 };
+    private static bool IsWriteConflict(DbUpdateException e) => DbWriteConflicts.IsWriteConflict(e);
 
     /// <summary>Them dong "dang co loi goi khac" vao bang ly do loai (muc 6.1).</summary>
     private static List<ExclusionDto> WithBusy(List<ExclusionDto> breakdown, int busyCount)

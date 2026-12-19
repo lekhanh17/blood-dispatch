@@ -7,11 +7,12 @@ namespace BloodDispatch.Api.Services;
 // =====================================================================
 // TAC VU NEN DON DU LIEU HET HAN
 //
-// Chay mot phut mot lan, lam ba viec:
+// Chay mot phut mot lan, lam bon viec:
 //   1. Yeu cau mau qua han chot ma van Open  -> chuyen sang Failed.
 //   2. Loi goi qua thoi han phan hoi ma van Pending -> chuyen sang Expired.
 //   3. Don loi goi "treo" cua yeu cau da dong (CallHousekeeping) de nguoi
 //      hien khong bi chi muc UX_Calls_Donor_Live khoa mai mai.
+//   4. Xoa phieu khai truoc cua loi goi da ket thuc qua 24 gio (muc 6.9).
 //
 // Vi sao can? Khong co no thi danh sach "yeu cau dang mo" cu day dan cac
 // yeu cau chet tu nhieu ngay truoc, va bang Calls khong bao gio phan anh
@@ -92,13 +93,17 @@ public sealed class ExpiryCleanupService : BackgroundService
             // chuyen Failed duoc don ngay trong cung lan quet.
             var housekeeping = await CallHousekeeping.SweepAsync(db, now, ct);
 
+            // Chay SAU SweepAsync: loi goi vua bi dong o tren cung duoc tinh.
+            int purged = await CallHousekeeping.PurgePreScreeningsAsync(db, now, ct);
+
             if (expiredCalls > 0 || failedRequests > 0
-                || housekeeping.ExpiredPending > 0 || housekeeping.ClosedAccepted > 0)
+                || housekeeping.ExpiredPending > 0 || housekeeping.ClosedAccepted > 0 || purged > 0)
                 _logger.LogInformation(
                     "Da don: {Calls} loi goi het han, {Requests} yeu cau qua han chot, "
-                  + "{Stale} loi goi cho cua yeu cau da dong, {Closed} nguoi dang den o yeu cau da dong",
+                  + "{Stale} loi goi cho cua yeu cau da dong, {Closed} nguoi dang den o yeu cau da dong, "
+                  + "{Purged} phieu khai truoc het han",
                     expiredCalls, failedRequests,
-                    housekeeping.ExpiredPending, housekeeping.ClosedAccepted);
+                    housekeeping.ExpiredPending, housekeeping.ClosedAccepted, purged);
         }
         catch (OperationCanceledException)
         {

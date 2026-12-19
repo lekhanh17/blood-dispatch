@@ -36,6 +36,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<BloodRequest> BloodRequests => Set<BloodRequest>();
     public DbSet<CallRound> CallRounds => Set<CallRound>();
     public DbSet<Call> Calls => Set<Call>();
+    public DbSet<PreScreening> PreScreenings => Set<PreScreening>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<BloodInventory> BloodInventories => Set<BloodInventory>();
     public DbSet<DecisionLog> DecisionLogs => Set<DecisionLog>();
@@ -122,6 +123,21 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
              .HasDatabaseName("UX_Calls_Donor_Live");
             e.HasOne(c => c.Donor).WithMany(d => d.Calls)
              .HasForeignKey(c => c.DonorId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PreScreening>(e =>
+        {
+            e.HasKey(p => p.CallId);
+            e.Property(p => p.FormVersion).HasMaxLength(20);
+            // Bo cau hoi co dinh, cau tra loi la ma ngan: 2000 ky tu du dung
+            // va chan viec nhoi du lieu lon vao bang suc khoe.
+            e.Property(p => p.AnswersJson).HasMaxLength(2000);
+            // Chi muc cho viec don phieu cu theo thoi gian (CallHousekeeping).
+            e.HasIndex(p => p.SubmittedAt);
+            // Xoa loi goi thi xoa luon phieu: phieu khong co nghia neu mat loi goi.
+            e.HasOne(p => p.Call).WithOne(c => c.PreScreening)
+             .HasForeignKey<PreScreening>(p => p.CallId)
+             .OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Device>(e =>

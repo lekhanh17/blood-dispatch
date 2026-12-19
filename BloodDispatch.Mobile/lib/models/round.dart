@@ -22,6 +22,15 @@ class CallItem {
   final String? cancelReasonText;
   final DateTime? cancelledAt;
 
+  /// Gio den du kien (muc 6.9) - chi co khi dang "Da nhan loi".
+  final DateTime? expectedArrivalAt;
+
+  /// true = gio do nguoi hien tu bao; false = he thong uoc tinh.
+  final bool etaReportedByDonor;
+
+  /// Null = chua khai phieu; 'Submitted' = da khai; 'Flagged' = can luu y.
+  final String? preScreeningStatus;
+
   /// Ho ten, so dien thoai that - chi co khi nguoi nay da nhan loi
   final String? contactName;
   final String? contactPhone;
@@ -50,6 +59,9 @@ class CallItem {
     required this.status,
     this.cancelReasonText,
     this.cancelledAt,
+    this.expectedArrivalAt,
+    this.etaReportedByDonor = false,
+    this.preScreeningStatus,
     this.contactName,
     this.contactPhone,
     required this.sentAt,
@@ -82,6 +94,9 @@ class CallItem {
   /// Da nhan loi, dang cho dieu phoi vien xac nhan tai benh vien
   bool get awaitingConfirmation => status == 'Accepted';
 
+  bool get preScreeningFlagged => preScreeningStatus == 'Flagged';
+  bool get preScreeningSubmitted => preScreeningStatus != null;
+
   /// Ten hien thi: ten that neu da nhan loi, neu khong la ma che ND-xxxx
   String get nameToShow =>
       (contactName != null && contactName!.isNotEmpty) ? contactName! : displayName;
@@ -100,6 +115,11 @@ class CallItem {
         cancelledAt: j['cancelledAt'] == null
             ? null
             : DateTime.tryParse(j['cancelledAt'] as String),
+        expectedArrivalAt: j['expectedArrivalAt'] == null
+            ? null
+            : DateTime.tryParse(j['expectedArrivalAt'] as String),
+        etaReportedByDonor: (j['etaReportedByDonor'] ?? false) as bool,
+        preScreeningStatus: j['preScreeningStatus'] as String?,
         contactName: j['contactName'] as String?,
         contactPhone: j['contactPhone'] as String?,
         sentAt: DateTime.parse(j['sentAt'] as String),

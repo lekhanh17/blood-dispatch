@@ -68,4 +68,20 @@ public sealed class ArrivalLookupDto
     public string DonorBloodGroupText { get; set; } = string.Empty;
     public string RequestBloodGroupText { get; set; } = string.Empty;
     public int UnitsRemaining { get; set; }
+
+    // ---- Muc 6.9: de nhan vien chuan bi kham nhanh ----
+
+    /// <summary>Gio den du kien (nguoi hien bao, hoac uoc tinh).</summary>
+    public DateTimeOffset? ExpectedArrivalAt { get; set; }
+
+    /// <summary>true = gio do nguoi hien tu bao; false = he thong uoc tinh.</summary>
+    public bool EtaReportedByDonor { get; set; }
+
+    /// <summary>So lan da hien ghi nhan trong he thong.</summary>
+    public int DonationCount { get; set; }
+
+    public DateOnly? LastDonationDate { get; set; }
+
+    /// <summary>Phieu khai truoc. Null = nguoi hien chua khai.</summary>
+    public PreScreeningStaffViewDto? PreScreening { get; set; }
 }

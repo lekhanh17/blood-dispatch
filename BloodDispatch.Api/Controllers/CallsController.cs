@@ -123,7 +123,13 @@ public sealed class CallsController : ControllerBase
                 c.TravelTimeMinutes,
                 c.SentAt,
                 c.ExpiresAt,
-                c.RespondedAt
+                c.RespondedAt,
+                // Muc 6.9: gio den da bao va da khai phieu chua - de the
+                // "dang den" hien dung trang thai sau khi mo lai ung dung.
+                c.EtaAt,
+                PreScreeningSubmittedAt = c.PreScreening != null
+                    ? (DateTimeOffset?)c.PreScreening.SubmittedAt
+                    : null
             })
             .ToListAsync(ct);
 
@@ -235,6 +241,84 @@ public sealed class CallsController : ControllerBase
         try
         {
             return Ok(await _dispatch.CancelByDonorAsync(id, donorId.Value, dto.Reason!, ct));
+        }
+        catch (KeyNotFoundException e)
+        {
+            return NotFound(new { message = e.Message });
+        }
+        catch (InvalidOperationException e)
+        {
+            return Conflict(new { message = e.Message });
+        }
+    }
+
+    // =================================================================
+    // CHUAN BI DEN BENH VIEN (muc 6.9)
+    // ArrivalPrepService lay qua [FromServices] thay vi them vao ham dung:
+    // cac test dang tao CallsController voi hai tham so khong phai sua.
+    // =================================================================
+
+    /// <summary>Bo cau hoi phieu khai truoc.</summary>
+    [HttpGet("prescreening-form")]
+    public ActionResult<PreScreeningFormDto> GetPreScreeningForm()
+        => Ok(ArrivalPrepService.GetForm());
+
+    /// <summary>Phieu da khai cua minh cho loi goi nay. 204 = chua khai.</summary>
+    [HttpGet("{id:guid}/prescreening")]
+    public async Task<ActionResult<MyPreScreeningDto>> GetMyPreScreening(
+        Guid id, [FromServices] ArrivalPrepService prep, CancellationToken ct)
+    {
+        var donorId = await GetDonorIdAsync(ct);
+        if (donorId is null)
+            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+
+        try
+        {
+            var mine = await prep.GetMineAsync(id, donorId.Value, ct);
+            return mine is null ? NoContent() : Ok(mine);
+        }
+        catch (KeyNotFoundException e)
+        {
+            return NotFound(new { message = e.Message });
+        }
+    }
+
+    /// <summary>Gui hoac sua phieu khai truoc. Chi khi dang "Da nhan loi".</summary>
+    [HttpPut("{id:guid}/prescreening")]
+    public async Task<ActionResult<PreScreeningResultDto>> SubmitPreScreening(
+        Guid id, [FromBody] PreScreeningSubmitDto dto,
+        [FromServices] ArrivalPrepService prep, CancellationToken ct)
+    {
+        var donorId = await GetDonorIdAsync(ct);
+        if (donorId is null)
+            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+
+        return await MapErrors(() => prep.SubmitPreScreeningAsync(id, donorId.Value, dto, ct));
+    }
+
+    /// <summary>Bao "con khoang N phut nua toi".</summary>
+    [HttpPost("{id:guid}/eta")]
+    public async Task<ActionResult<EtaResultDto>> SetEta(
+        Guid id, [FromBody] SetEtaRequestDto dto,
+        [FromServices] ArrivalPrepService prep, CancellationToken ct)
+    {
+        var donorId = await GetDonorIdAsync(ct);
+        if (donorId is null)
+            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+
+        return await MapErrors(() => prep.SetEtaAsync(id, donorId.Value, dto.Minutes, ct));
+    }
+
+    /// <summary>Quy uoc loi chung cua ArrivalPrepService: 400 / 404 / 409.</summary>
+    private async Task<ActionResult<T>> MapErrors<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return Ok(await action());
+        }
+        catch (ArgumentException e)
+        {
+            return BadRequest(new { message = e.Message });
         }
         catch (KeyNotFoundException e)
         {

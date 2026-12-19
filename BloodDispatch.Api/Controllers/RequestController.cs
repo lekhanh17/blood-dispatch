@@ -172,6 +172,10 @@ public sealed class RequestsController : ControllerBase
                         c.ResponseStatus,
                         c.CancelReason,
                         c.CancelledAt,
+                        c.EtaAt,
+                        // Chi lay co "can luu y", KHONG lay cau tra loi: chi
+                        // tiet suc khoe chi hien o man hinh quet QR tai cho.
+                        PreFlagged = c.PreScreening != null ? (bool?)c.PreScreening.Flagged : null,
                         c.DistanceMeters,
                         c.TravelTimeMinutes,
                         c.PredictedProbability,
@@ -249,6 +253,13 @@ public sealed class RequestsController : ControllerBase
                         Status = c.ResponseStatus.ToString(),
                         CancelReasonText = CallCancelReasons.Describe(c.CancelReason),
                         CancelledAt = c.CancelledAt,
+                        ExpectedArrivalAt = c.ResponseStatus == CallResponseStatus.Accepted
+                            ? ArrivalPrepService.ExpectedArrival(c.EtaAt, c.RespondedAt, c.TravelTimeMinutes)
+                            : null,
+                        EtaReportedByDonor = c.ResponseStatus == CallResponseStatus.Accepted && c.EtaAt is not null,
+                        PreScreeningStatus = c.ResponseStatus != CallResponseStatus.Accepted || c.PreFlagged is null
+                            ? null
+                            : c.PreFlagged.Value ? "Flagged" : "Submitted",
                         ContactName = reveal ? contacts[c.DonorId].Name : null,
                         ContactPhone = reveal ? contacts[c.DonorId].Phone : null,
                         SentAt = c.SentAt,

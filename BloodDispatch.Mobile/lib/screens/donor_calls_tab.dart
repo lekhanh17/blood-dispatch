@@ -7,8 +7,10 @@ import 'package:intl/intl.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/donor.dart';
+import '../models/pre_screening.dart';
 import '../providers/donor_provider.dart';
 import 'health_check_screen.dart';
+import 'pre_screening_screen.dart';
 import 'route_map_screen.dart';
 
 // =====================================================================
@@ -175,6 +177,78 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
   }
 
   // -------------------------------------------------------------------
+  // Muc 6.9 - chuan bi den benh vien
+  // -------------------------------------------------------------------
+
+  /// Loi goi dang gui gio den (khoa cac nut phut cua rieng the do).
+  final Set<String> _etaBusy = <String>{};
+
+  /// Bao "con khoang N phut nua toi". Bao lai thi ghi de gio cu.
+  Future<void> _setEta(PendingCall call, int minutes) async {
+    setState(() => _etaBusy.add(call.id));
+
+    String message;
+    try {
+      final EtaResult r =
+          await ref.read(donorRepositoryProvider).setEta(call.id, minutes);
+      final String at = DateFormat('HH:mm').format(r.etaAt.toLocal());
+      message = r.afterDeadline
+          ? 'Đã báo đến khoảng $at - trễ hơn hạn chót. '
+              'Bệnh viện đã được báo để chuẩn bị phương án.'
+          : 'Đã báo bệnh viện: bạn đến khoảng $at.';
+    } catch (e) {
+      message = e.toString().replaceFirst('Exception: ', '');
+    }
+
+    if (!mounted) return;
+    setState(() => _etaBusy.remove(call.id));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ref.invalidate(activeCallsProvider);
+  }
+
+  /// Mo phieu khai truoc. Phieu cho thay co the khong dat kham thi goi y
+  /// bao huy som - bao som thi benh vien kip goi nguoi khac.
+  Future<void> _openPreScreening(PendingCall call) async {
+    final PreScreeningResult? result =
+        await Navigator.of(context).push<PreScreeningResult>(
+      MaterialPageRoute(builder: (_) => PreScreeningScreen(call: call)),
+    );
+    if (result == null || !mounted) return;
+
+    ref.invalidate(activeCallsProvider);
+
+    if (!result.flagged) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+      return;
+    }
+
+    final bool? cancelNow = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: AppColors.canvas,
+        title: Text('Bạn có thể chưa hiến được hôm nay',
+            style: AppText.headingMd),
+        content: Text(result.message, style: AppText.bodyMd),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('Tôi vẫn đến',
+                style: AppText.buttonMd.copyWith(color: AppColors.mute)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('Báo không đến được',
+                style: AppText.buttonMd.copyWith(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+
+    if (cancelNow == true && mounted) await _cancel(call);
+  }
+
+  // -------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     final AsyncValue<List<PendingCall>> calls = ref.watch(pendingCallsProvider);
@@ -232,7 +306,10 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
                 child: _ActiveCallCard(
                   call: c,
                   busy: _busy.contains(c.id),
+                  etaBusy: _etaBusy.contains(c.id),
                   onCancel: () => _cancel(c),
+                  onEta: (int m) => _setEta(c, m),
+                  onPreScreening: () => _openPreScreening(c),
                   onRoute: c.hasHospitalLocation
                       ? () => _openRoute(c, me)
                       : null,
@@ -544,13 +621,22 @@ class _ActiveCallCard extends StatelessWidget {
   const _ActiveCallCard({
     required this.call,
     required this.busy,
+    required this.etaBusy,
     required this.onCancel,
+    required this.onEta,
+    required this.onPreScreening,
     this.onRoute,
   });
 
+  /// Cac moc nguoi hien chon nhanh. Du cho noi thanh, khong can go so.
+  static const List<int> etaChoices = <int>[15, 30, 45, 60];
+
   final PendingCall call;
   final bool busy;
+  final bool etaBusy;
   final VoidCallback onCancel;
+  final ValueChanged<int> onEta;
+  final VoidCallback onPreScreening;
 
   /// Mo man chi duong. Null thi an nut (chua co toa do benh vien).
   final VoidCallback? onRoute;
@@ -609,6 +695,60 @@ class _ActiveCallCard extends StatelessWidget {
             ],
           ),
 
+          // ---- Muc 6.9: bao gio den ----
+          const SizedBox(height: AppSpacing.lg),
+          Text('Báo bệnh viện bạn còn bao lâu nữa tới',
+              style: AppText.bodySmStrong),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            call.etaAt == null
+                ? 'Bệnh viện đang ước tính theo quãng đường.'
+                : 'Bạn đã báo đến khoảng ${tf.format(call.etaAt!.toLocal())}. '
+                    'Bấm lại nếu thay đổi.',
+            style: AppText.captionSm,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final int m in etaChoices)
+                _EtaChip(
+                  label: '$m phút',
+                  enabled: !etaBusy && !busy,
+                  onTap: () => onEta(m),
+                ),
+            ],
+          ),
+
+          // ---- Muc 6.9: phieu khai truoc ----
+          const SizedBox(height: AppSpacing.lg),
+          if (call.hasPreScreening)
+            Row(
+              children: [
+                const Pill(
+                  icon: Icons.assignment_turned_in_outlined,
+                  text: 'Đã khai phiếu sức khỏe',
+                  background: AppColors.successPale,
+                  foreground: AppColors.successDeep,
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: busy ? null : onPreScreening,
+                  child: Text('Sửa phiếu',
+                      style: AppText.buttonMd.copyWith(color: AppColors.ink)),
+                ),
+              ],
+            )
+          else
+            AppButton(
+              label: 'Khai trước phiếu sức khỏe (1 phút)',
+              icon: Icons.assignment_outlined,
+              variant: AppButtonVariant.secondary,
+              expand: true,
+              onPressed: busy ? null : onPreScreening,
+            ),
+
           const SizedBox(height: AppSpacing.lg),
 
           Row(
@@ -635,6 +775,47 @@ class _ActiveCallCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Nut chon nhanh so phut. Bam la gui ngay (khong can xac nhan): sai thi
+/// bam moc khac de ghi de.
+class _EtaChip extends StatelessWidget {
+  const _EtaChip({
+    required this.label,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    // Gop thanh mot nut cho trinh doc man hinh: doc "Con khoang 15 phut
+    // nua toi" thay vi chi "15 phut"; hanh dong cham gan o day vi phan
+    // con da bi loai khoi cay ngu nghia.
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: 'Còn khoảng $label nữa tới',
+      onTap: enabled ? onTap : null,
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: enabled ? onTap : null,
+        color: AppColors.surfaceCard,
+        pressedColor: AppColors.secondaryBg,
+        borderRadius: AppRadius.rFull,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Text(
+          label,
+          style: AppText.buttonMd.copyWith(
+            color: enabled ? AppColors.ink : AppColors.ash,
+          ),
+        ),
       ),
     );
   }

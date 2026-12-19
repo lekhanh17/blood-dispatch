@@ -12,6 +12,7 @@ import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/request_provider.dart';
 import 'ai_performance_screen.dart';
+import 'arrival_check_in_screen.dart';
 import 'create_request_screen.dart';
 import 'inventory_screen.dart';
 import 'qr_scan_screen.dart';
@@ -172,7 +173,8 @@ class DispatcherDashboardScreen extends ConsumerWidget {
     _refresh(ref);
   }
 
-  /// Quet the nguoi hien -> tim loi goi dang den -> hoi xac nhan "Da hien".
+  /// Quet the nguoi hien -> tim loi goi dang den -> man hinh tiep nhan
+  /// (phieu khai truoc, gio den, lich su hien) -> xac nhan "Da hien".
   Future<void> _scan(BuildContext context, WidgetRef ref) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
@@ -186,32 +188,10 @@ class DispatcherDashboardScreen extends ConsumerWidget {
           await ref.read(dispatcherHomeRepositoryProvider).findArrival(donorId);
       if (!context.mounted) return;
 
-      final bool? ok = await showDialog<bool>(
-        context: context,
-        builder: (BuildContext ctx) => AlertDialog(
-          backgroundColor: AppColors.canvas,
-          title: Text('Xác nhận đã hiến?', style: AppText.headingMd),
-          content: Text(
-            '${a.donorName} (${a.donorBloodGroupText}) đã đến và hiến xong '
-            'cho yêu cầu nhóm ${a.requestBloodGroupText} '
-            '(còn thiếu ${a.unitsRemaining} đơn vị).',
-            style: AppText.bodyMd,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text('Huỷ',
-                  style: AppText.buttonMd.copyWith(color: AppColors.mute)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text('Đã hiến',
-                  style: AppText.buttonMd.copyWith(color: AppColors.ink)),
-            ),
-          ],
-        ),
+      final bool? ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => ArrivalCheckInScreen(arrival: a)),
       );
-      if (ok != true) return;
+      if (ok != true || !context.mounted) return;
 
       await ref
           .read(arrivalRepositoryProvider)

@@ -135,8 +135,53 @@ public class Call
     /// </summary>
     public string? CancelReason { get; set; }
 
+    /// <summary>
+    /// Gio den du kien do CHINH nguoi hien bao (bam "Con khoang 15/30/45
+    /// phut"). Null = chua bao: man hinh dieu phoi tu tinh tu RespondedAt +
+    /// TravelTimeMinutes va ghi ro la uoc tinh.
+    /// </summary>
+    public DateTimeOffset? EtaAt { get; set; }
+
     public CallRound CallRound { get; set; } = null!;
     public Donor Donor { get; set; } = null!;
+
+    /// <summary>Phieu khai truoc (muc 6.9). Null = nguoi hien chua khai.</summary>
+    public PreScreening? PreScreening { get; set; }
+}
+
+/// <summary>
+/// PHIEU KHAI TRUOC tren duong den benh vien (muc 6.9).
+///
+/// Tach bang rieng thay vi them cot vao Calls vi day la du lieu suc khoe:
+///   - cac truy van Calls (rat nhieu) khong vo tinh keo theo cau tra loi;
+///   - xoa duoc ca phieu sau khi loi goi ket thuc ma khong dung toi Calls
+///     (CallHousekeeping xoa sau 24 gio) - giu du lieu suc khoe it nhat co the.
+///
+/// Phieu nay KHONG thay the phieu chinh thuc theo Phu luc 2 Thong tu
+/// 26/2013/TT-BYT: nguoi hien van ky phieu giay tai benh vien. Muc dich chi
+/// la de nhan vien doc truoc, rut ngan thoi gian hoi lai tung cau.
+/// </summary>
+public class PreScreening
+{
+    /// <summary>Khoa chinh dong thoi la khoa ngoai: moi loi goi toi da mot phieu.</summary>
+    public Guid CallId { get; set; }
+
+    /// <summary>Phien ban bo cau hoi (PreScreeningForm.Version) luc khai.</summary>
+    public string FormVersion { get; set; } = string.Empty;
+
+    /// <summary>Cau tra loi dang JSON (ma cau hoi -> ma tra loi), khong chua chu tu do.</summary>
+    public string AnswersJson { get; set; } = "{}";
+
+    /// <summary>Co cau tra loi cho thay co the khong dat kham.</summary>
+    public bool Flagged { get; set; }
+
+    /// <summary>Luc nguoi hien tich o cam doan (bat buoc, khong tich san).</summary>
+    public DateTimeOffset ConsentedAt { get; set; }
+
+    /// <summary>Luc gui lan gan nhat (nguoi hien duoc sua lai phieu).</summary>
+    public DateTimeOffset SubmittedAt { get; set; }
+
+    public Call Call { get; set; } = null!;
 }
 
 public class Device

@@ -5,6 +5,7 @@ import '../core/api_client.dart';
 import '../models/donor.dart';
 import '../models/donor_home.dart';
 import '../models/health_question.dart';
+import '../models/pre_screening.dart';
 import 'auth_provider.dart';
 
 // =====================================================================
@@ -104,6 +105,55 @@ class DonorRepository {
     }
   }
 
+  // -------------------------------------------------------------------
+  // Muc 6.9 - chuan bi den benh vien
+  // -------------------------------------------------------------------
+
+  Future<PreScreeningFormDef> fetchPreScreeningForm() async {
+    final res = await _dio.get('/calls/prescreening-form');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được phiếu khai'));
+    }
+    return PreScreeningFormDef.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Phieu da khai cho loi goi nay. Null = chua khai (may chu tra 204).
+  Future<MyPreScreening?> fetchMyPreScreening(String callId) async {
+    final res = await _dio.get('/calls/$callId/prescreening');
+    if (res.statusCode == 204) return null;
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không tải được phiếu đã khai'));
+    }
+    return MyPreScreening.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Gui hoac sua phieu. [consent] phai do nguoi hien tu tich.
+  Future<PreScreeningResult> submitPreScreening(
+    String callId,
+    Map<String, List<String>> answers, {
+    required bool consent,
+  }) async {
+    final res = await _dio.put('/calls/$callId/prescreening', data: {
+      'answers': answers,
+      'consent': consent,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không gửi được phiếu'));
+    }
+    return PreScreeningResult.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Bao "con khoang [minutes] phut nua toi".
+  Future<EtaResult> setEta(String callId, int minutes) async {
+    final res = await _dio.post('/calls/$callId/eta', data: {
+      'minutes': minutes,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không gửi được giờ đến'));
+    }
+    return EtaResult.fromJson(res.data as Map<String, dynamic>);
+  }
+
   Future<List<CallHistoryEntry>> fetchHistory() async {
     final res = await _dio.get('/calls/history');
     if (res.statusCode != 200) {
@@ -184,6 +234,11 @@ final activeCallsProvider = FutureProvider<List<PendingCall>>((ref) {
 /// Ly do huy it thay doi - tai mot lan, giu trong suot phien.
 final cancelReasonsProvider = FutureProvider<List<CancelReason>>((ref) {
   return ref.watch(donorRepositoryProvider).fetchCancelReasons();
+});
+
+/// Bo cau hoi phieu khai truoc - it thay doi, tai mot lan trong phien.
+final preScreeningFormProvider = FutureProvider<PreScreeningFormDef>((ref) {
+  return ref.watch(donorRepositoryProvider).fetchPreScreeningForm();
 });
 
 final callHistoryProvider = FutureProvider<List<CallHistoryEntry>>((ref) {

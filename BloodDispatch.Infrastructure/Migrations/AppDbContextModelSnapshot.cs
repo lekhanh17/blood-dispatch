@@ -128,6 +128,9 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<Guid>("DonorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("EtaAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("datetimeoffset");
 
@@ -380,6 +383,37 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Hospitals");
+                });
+
+            modelBuilder.Entity("BloodDispatch.Domain.Entities.PreScreening", b =>
+                {
+                    b.Property<Guid>("CallId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AnswersJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("ConsentedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Flagged")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("FormVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("CallId");
+
+                    b.HasIndex("SubmittedAt");
+
+                    b.ToTable("PreScreenings");
                 });
 
             modelBuilder.Entity("BloodDispatch.Infrastructure.Data.ApplicationUser", b =>
@@ -684,6 +718,17 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Navigation("Hospital");
                 });
 
+            modelBuilder.Entity("BloodDispatch.Domain.Entities.PreScreening", b =>
+                {
+                    b.HasOne("BloodDispatch.Domain.Entities.Call", "Call")
+                        .WithOne("PreScreening")
+                        .HasForeignKey("BloodDispatch.Domain.Entities.PreScreening", "CallId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Call");
+                });
+
             modelBuilder.Entity("BloodDispatch.Infrastructure.Data.ApplicationUser", b =>
                 {
                     b.HasOne("BloodDispatch.Domain.Entities.Hospital", null)
@@ -746,6 +791,11 @@ namespace BloodDispatch.Infrastructure.Migrations
             modelBuilder.Entity("BloodDispatch.Domain.Entities.BloodRequest", b =>
                 {
                     b.Navigation("CallRounds");
+                });
+
+            modelBuilder.Entity("BloodDispatch.Domain.Entities.Call", b =>
+                {
+                    b.Navigation("PreScreening");
                 });
 
             modelBuilder.Entity("BloodDispatch.Domain.Entities.CallRound", b =>

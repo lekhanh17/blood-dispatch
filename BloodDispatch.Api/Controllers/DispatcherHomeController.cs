@@ -1,4 +1,5 @@
 ﻿using BloodDispatch.Api.Dtos;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Enums;
 using BloodDispatch.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -224,7 +225,13 @@ public sealed class DispatcherHomeController : ControllerBase
                 c.CallRound.BloodRequest.BloodGroup,
                 c.CallRound.BloodRequest.RhFactor,
                 c.CallRound.BloodRequest.UnitsNeeded,
-                c.CallRound.BloodRequest.UnitsFulfilled
+                c.CallRound.BloodRequest.UnitsFulfilled,
+                c.EtaAt,
+                c.RespondedAt,
+                c.TravelTimeMinutes,
+                Pre = c.PreScreening == null
+                    ? null
+                    : new { c.PreScreening.AnswersJson, c.PreScreening.Flagged, c.PreScreening.SubmittedAt }
             })
             .FirstOrDefaultAsync(ct);
 
@@ -234,11 +241,20 @@ public sealed class DispatcherHomeController : ControllerBase
                 message = "Nguoi hien nay khong co loi goi dang den nao tai benh vien cua ban."
             });
 
-        var donor = await (from d in _db.Donors
-                           join u in _db.Users on d.UserId equals u.Id
-                           where d.Id == donorId
-                           select new { u.FullName, d.BloodGroup, d.RhFactor })
-                          .FirstOrDefaultAsync(ct);
+        // Lay tu Donors truoc, ten tu Users sau (left join): thieu tai khoan
+        // thi van co nhom mau va ngay hien gan nhat cho nhan vien kham.
+        var donor = await _db.Donors
+            .Where(d => d.Id == donorId)
+            .Select(d => new
+            {
+                FullName = _db.Users.Where(u => u.Id == d.UserId).Select(u => u.FullName).FirstOrDefault(),
+                d.BloodGroup,
+                d.RhFactor,
+                d.LastDonationDate
+            })
+            .FirstOrDefaultAsync(ct);
+
+        int donationCount = await _db.Donations.CountAsync(x => x.DonorId == donorId, ct);
 
         return Ok(new ArrivalLookupDto
         {
@@ -247,7 +263,14 @@ public sealed class DispatcherHomeController : ControllerBase
             DonorName = donor?.FullName ?? "ND-" + donorId.ToString()[..8].ToUpperInvariant(),
             DonorBloodGroupText = donor is null ? string.Empty : FormatGroup(donor.BloodGroup, donor.RhFactor),
             RequestBloodGroupText = FormatGroup(hit.BloodGroup, hit.RhFactor),
-            UnitsRemaining = Math.Max(0, hit.UnitsNeeded - hit.UnitsFulfilled)
+            UnitsRemaining = Math.Max(0, hit.UnitsNeeded - hit.UnitsFulfilled),
+            ExpectedArrivalAt = ArrivalPrepService.ExpectedArrival(hit.EtaAt, hit.RespondedAt, hit.TravelTimeMinutes),
+            EtaReportedByDonor = hit.EtaAt is not null,
+            DonationCount = donationCount,
+            LastDonationDate = donor?.LastDonationDate,
+            PreScreening = hit.Pre is null
+                ? null
+                : ArrivalPrepService.ToStaffView(hit.Pre.AnswersJson, hit.Pre.Flagged, hit.Pre.SubmittedAt)
         });
     }
 

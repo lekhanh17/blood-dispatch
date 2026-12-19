@@ -1,4 +1,5 @@
 import 'inventory.dart';
+import 'pre_screening.dart';
 
 // =====================================================================
 // Du lieu man "Trang chu" dieu phoi vien - GET /dispatcher/home
@@ -115,6 +116,15 @@ class ArrivalLookup {
   final String requestBloodGroupText;
   final int unitsRemaining;
 
+  // ---- Muc 6.9: de nhan vien chuan bi kham nhanh ----
+  final DateTime? expectedArrivalAt;
+  final bool etaReportedByDonor;
+  final int donationCount;
+  final DateTime? lastDonationDate;
+
+  /// Null = nguoi hien chua khai truoc phieu.
+  final PreScreeningStaffView? preScreening;
+
   const ArrivalLookup({
     required this.requestId,
     required this.callId,
@@ -122,6 +132,11 @@ class ArrivalLookup {
     required this.donorBloodGroupText,
     required this.requestBloodGroupText,
     required this.unitsRemaining,
+    this.expectedArrivalAt,
+    this.etaReportedByDonor = false,
+    this.donationCount = 0,
+    this.lastDonationDate,
+    this.preScreening,
   });
 
   factory ArrivalLookup.fromJson(Map<String, dynamic> j) => ArrivalLookup(
@@ -131,5 +146,18 @@ class ArrivalLookup {
         donorBloodGroupText: (j['donorBloodGroupText'] ?? '') as String,
         requestBloodGroupText: (j['requestBloodGroupText'] ?? '') as String,
         unitsRemaining: (j['unitsRemaining'] ?? 0) as int,
+        expectedArrivalAt: j['expectedArrivalAt'] == null
+            ? null
+            : DateTime.tryParse(j['expectedArrivalAt'] as String),
+        etaReportedByDonor: (j['etaReportedByDonor'] ?? false) as bool,
+        donationCount: (j['donationCount'] ?? 0) as int,
+        // DateOnly tu may chu: "2026-08-01" - khong co gio, khong doi mui gio.
+        lastDonationDate: j['lastDonationDate'] == null
+            ? null
+            : DateTime.tryParse(j['lastDonationDate'] as String),
+        preScreening: j['preScreening'] == null
+            ? null
+            : PreScreeningStaffView.fromJson(
+                j['preScreening'] as Map<String, dynamic>),
       );
 }

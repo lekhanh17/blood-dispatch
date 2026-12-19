@@ -8,12 +8,14 @@ namespace BloodDispatch.Tests.TestSupport;
 /// <summary>Dung DispatchService giong Program.cs nhung voi CSDL bo nho va thong bao gia.</summary>
 internal static class Services
 {
-    public static DispatchService Dispatch(AppDbContext db, RecordingNotifier notifier, SolverTuning? tuning = null)
+    public static DispatchService Dispatch(
+        AppDbContext db, RecordingNotifier notifier, SolverTuning? tuning = null, ITravelTimeProvider? travel = null)
         => new(db,
                new DispatchSolver(deterministic: true),
                tuning ?? SolverTuning.Default,
                notifier,
-               NullLogger<DispatchService>.Instance);
+               NullLogger<DispatchService>.Instance,
+               travel);
 
     /// <summary>
     /// Ep bo giai goi nhung nguoi nay (neu qua rang buoc cung) - giong tinh

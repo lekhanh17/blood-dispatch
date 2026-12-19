@@ -34,9 +34,7 @@ public sealed class DispatchService
     private readonly SolverTuning _tuning;
     private readonly INotificationSender _notifier;
     private readonly ILogger<DispatchService> _logger;
-
-    /// <summary>Toc do di chuyen trung binh trong do thi, km/h.</summary>
-    private const double UrbanSpeedKmh = 22.0;
+    private readonly ITravelTimeProvider _travel;
 
     /// <summary>So phut mot loi goi con hieu luc truoc khi coi nhu khong phan hoi.</summary>
     private const int CallExpiryMinutes = 45;
@@ -63,13 +61,16 @@ public sealed class DispatchService
         DispatchSolver solver,
         SolverTuning tuning,
         INotificationSender notifier,
-        ILogger<DispatchService> logger)
+        ILogger<DispatchService> logger,
+        ITravelTimeProvider? travel = null)
     {
         _db = db;
         _solver = solver;
         _tuning = tuning;
         _notifier = notifier;
         _logger = logger;
+        // Khong truyen (test cu) = cong thuc duong chim bay nhu truoc muc 6.6.
+        _travel = travel ?? StraightLineTravelTimeProvider.Instance;
     }
 
     // -----------------------------------------------------------------
@@ -277,8 +278,29 @@ public sealed class DispatchService
             d => d.Id,
             d => (Lat: d.Point.Y, Lng: d.Point.X));
 
-        var allCandidates = donorRows
+        var openRows = donorRows
             .Where(d => !calledSet.Contains(d.Id) && !busySet.Contains(d.Id))
+            .ToList();
+
+        // Muc 6.6: thoi gian di chuyen tu benh vien toi tung ung vien. Chi
+        // hoi duong that cho nguoi CO THE duoc chon (dung nhom / che pham,
+        // dang san sang, du suc khoe) - nguoi chac chan bi loai khong dang
+        // ton mot o trong bang OSRM.
+        var legs = openRows
+            .Select(d => new TravelLeg(
+                    d.Id,
+                    new GeoPoint(d.Point.Y, d.Point.X),
+                    d.Meters,
+                    Route: d.IsAvailable
+                           && d.HealthEligible
+                           && !(d.DeferredUntil is { } u && u > now)
+                           && BloodComponents.CanReceive(request.Component, request.BloodGroup,
+                                  request.RhFactor, d.BloodGroup, d.RhFactor)))
+            .ToList();
+        var travel = await _travel.EstimateAsync(
+            new GeoPoint(hospitalLocation.Y, hospitalLocation.X), legs, now, ct);
+
+        var allCandidates = openRows
             .Select(d => new
             {
                 d.Meters,
@@ -289,7 +311,7 @@ public sealed class DispatchService
                     BloodGroup = d.BloodGroup,
                     RhFactor = d.RhFactor,
                     DistanceMeters = d.Meters,
-                    TravelTimeMinutes = EstimateTravelMinutes(d.Meters),
+                    TravelTimeMinutes = travel.Minutes[d.Id],
                     WeeksSinceLastDonation = WeeksSince(d.LastDonationDate, today),
                     RecentCallCount = recentCounts.GetValueOrDefault(d.Id, 0),
                     IsAvailable = d.IsAvailable,
@@ -392,6 +414,9 @@ public sealed class DispatchService
                 RequiredExpectedUnits = result.RequiredExpectedUnits,
                 ExclusionBreakdown = WithBusy(BuildBreakdown(result.ExclusionBreakdown), busyCompatible),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct),
+                // Khong ai duoc chon: noi nguon thoi gian cua nhung nguoi da xet.
+                TravelTimeSource = travel.SourceFor(legs.Where(l => l.Route).Select(l => l.Id)),
+                RushHourFactor = travel.RushFactor,
                 Message = stockNote + "Khong du nguoi hien dap ung duoc yeu cau nay. "
                         + "Can chuyen sang dieu phoi lien vien."
             };
@@ -534,6 +559,8 @@ public sealed class DispatchService
             ExpectedUnits = Math.Round(result.ExpectedUnits, 2),
             RequiredExpectedUnits = Math.Round(result.RequiredExpectedUnits, 2),
             TotalCost = Math.Round(result.TotalCost, 2),
+            TravelTimeSource = travel.SourceFor(result.Selected.Select(x => x.Donor.DonorId)),
+            RushHourFactor = travel.RushFactor,
             Message = fromStock > 0
                 ? stockNote + $"Goi nguoi hien cho {remaining} don vi con thieu."
                 : null,
@@ -1109,9 +1136,6 @@ public sealed class DispatchService
 
         return JsonSerializer.Serialize(payload);
     }
-
-    private static int EstimateTravelMinutes(double meters)
-        => (int)Math.Ceiling(meters / 1000.0 / UrbanSpeedKmh * 60);
 
     private static int WeeksSince(DateOnly? last, DateOnly today)
         => last is { } d ? (today.DayNumber - d.DayNumber) / 7 : int.MaxValue;

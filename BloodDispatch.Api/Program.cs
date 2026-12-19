@@ -178,8 +178,9 @@ builder.Services.AddHttpClient("osm", c =>
 });
 
 // May khach HTTP goi may chu dinh tuyen OSRM (RoutesController).
-// CHI dung de ve duong di tren ban do cho nguoi dung xem - bo giai va
-// bo mo phong van tinh thoi gian di chuyen bang khoang cach duong chim bay.
+// CHI dung de ve duong di tren ban do cho nguoi dung xem. Bo giai dung
+// may khach rieng "osrm-table" ben duoi (muc 6.6), bo mo phong van tinh
+// bang duong chim bay.
 // May chu OSRM cong khai chi danh cho thu nghiem va co gioi han luot goi,
 // nen RoutesController luu dem ket qua 24 gio.
 builder.Services.AddHttpClient("osrm", c =>
@@ -188,6 +189,19 @@ builder.Services.AddHttpClient("osrm", c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("BloodDispatch/1.0 (do an sinh vien)");
     c.Timeout = TimeSpan.FromSeconds(10);
 });
+
+// Muc 6.6: thoi gian di chuyen theo duong that cho bo giai - goi Table API
+// cua OSRM TU HOST (xem tools/osrm/README.md). Tat mac dinh: van dung
+// duong chim bay nhu cu. Khong dung may chu cong khai o tren cho viec nay:
+// moi lan dieu phoi hoi ca tram diem, may chu cong khai se chan.
+builder.Services.Configure<RoutingOptions>(builder.Configuration.GetSection(RoutingOptions.Section));
+var routing = builder.Configuration.GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions();
+if (routing.Enabled && !Uri.TryCreate(routing.BaseUrl, UriKind.Absolute, out _))
+    throw new InvalidOperationException(
+        $"{RoutingOptions.Section}:BaseUrl khong hop le: '{routing.BaseUrl}'. Vi du: http://localhost:5050/");
+builder.Services.AddHttpClient(OsrmTravelTimeProvider.HttpClientName,
+    c => OsrmTravelTimeProvider.ConfigureClient(c, routing));
+builder.Services.AddSingleton<ITravelTimeProvider, OsrmTravelTimeProvider>();
 
 // Tac vu nen: mot phut mot lan, chuyen yeu cau qua han sang Failed va
 // loi goi het thoi han phan hoi sang Expired.

@@ -13,10 +13,10 @@ namespace BloodDispatch.Api.Controllers;
 // OSRM (Open Source Routing Machine) chay tren du lieu OpenStreetMap, roi
 // tra ve danh sach diem cua tuyen duong, quang duong va thoi gian.
 //
-// CHI DUNG DE HIEN THI tren ban do. Bo giai va bo mo phong van tinh thoi
-// gian di chuyen bang khoang cach duong chim bay nhu trong bao cao - neu
-// doi sang OSRM thi moi lan dieu phoi phai goi hang tram tuyen duong va
-// ket qua mo phong khong con khop.
+// CHI DUNG DE HIEN THI tren ban do, qua may chu OSRM cong khai. Bo giai
+// KHONG dung endpoint nay: khi bat Dispatch:Routing (muc 6.6) no goi Table
+// API cua OSRM TU HOST (OsrmTravelTimeProvider) - mot lan goi cho ca tram
+// ung vien. Bo mo phong van tinh bang duong chim bay nhu trong bao cao.
 //
 // Cung cach lam voi TilesController:
 //   1. Thiet bi chi can goi duoc backend.

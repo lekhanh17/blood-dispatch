@@ -1,4 +1,5 @@
-﻿using BloodDispatch.Domain.Enums;
+﻿using BloodDispatch.Api.Services;
+using BloodDispatch.Domain.Enums;
 
 namespace BloodDispatch.Api.Dtos;
 
@@ -120,6 +121,15 @@ public sealed class DispatchResponseDto
     public double TotalCost { get; set; }
 
     public List<SelectedDonorDto> Selected { get; set; } = new();
+
+    /// <summary>
+    /// Muc 6.6: thoi gian di chuyen cua nhung nguoi duoc chon lay tu dau -
+    /// duong that (OSRM), duong chim bay, hay lan ca hai.
+    /// </summary>
+    public TravelTimeSource TravelTimeSource { get; set; } = TravelTimeSource.StraightLine;
+
+    /// <summary>He so gio cao diem da nhan vao thoi gian di chuyen (1 = khong).</summary>
+    public double RushHourFactor { get; set; } = 1.0;
 
     /// <summary>Chi co gia tri khi IsFeasible = false.</summary>
     public List<ExclusionDto> ExclusionBreakdown { get; set; } = new();

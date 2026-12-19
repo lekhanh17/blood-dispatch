@@ -117,6 +117,8 @@ class _DispatchResultScreenState extends ConsumerState<DispatchResultScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
         _SolverStats(result: result),
+        const SizedBox(height: AppSpacing.sm),
+        _TravelSourceNote(result: result),
         if (result.exclusionBreakdown.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           _ExclusionTable(items: result.exclusionBreakdown),
@@ -138,6 +140,8 @@ class _DispatchResultScreenState extends ConsumerState<DispatchResultScreen> {
       ),
       const SizedBox(height: AppSpacing.lg),
       _SolverStats(result: result),
+      const SizedBox(height: AppSpacing.sm),
+      _TravelSourceNote(result: result),
 
       if (result.selected.isNotEmpty) ...[
         const SizedBox(height: AppSpacing.lg),
@@ -224,6 +228,31 @@ class _RequestSummary extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+// =====================================================================
+/// Muc 6.6: so phut di chuyen lay tu duong that hay uoc tinh.
+class _TravelSourceNote extends StatelessWidget {
+  const _TravelSourceNote({required this.result});
+
+  final DispatchResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 1),
+          child: Icon(Icons.route_outlined, size: 16, color: AppColors.mute),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: Text(travelSourceLabel(result), style: AppText.captionSm),
         ),
       ],
     );

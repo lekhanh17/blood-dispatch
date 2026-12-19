@@ -112,6 +112,13 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<Guid>("CallRoundId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<int>("Channel")
                         .HasColumnType("int");
 
@@ -135,6 +142,7 @@ namespace BloodDispatch.Infrastructure.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<int>("ResponseStatus")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<decimal>("Score")

@@ -37,6 +37,9 @@ public sealed class DispatcherHomeController : ControllerBase
     private const int LowStockUnits = 5;
     private const int MaxActionItems = 10;
 
+    /// <summary>Nguoi tu huy trong khoang nay moi hien o muc "Can xu ly ngay".</summary>
+    private const int RecentCancelMinutes = 60;
+
     private static readonly (BloodGroup Group, RhFactor Rh)[] AllGroups =
     {
         (BloodGroup.A,  RhFactor.Positive), (BloodGroup.A,  RhFactor.Negative),
@@ -94,6 +97,18 @@ public sealed class DispatcherHomeController : ControllerBase
             .Select(g => new { RequestId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RequestId, x => x.Count, ct);
 
+        // Nguoi vua tu huy (60 phut qua) - theo tung yeu cau. Chi bao khi
+        // yeu cau van con thieu nguoi (xem actionItems ben duoi): da du
+        // nguoi dang den thi viec ai do huy khong can xu ly gi them.
+        var cancelSince = now.AddMinutes(-RecentCancelMinutes);
+        var cancelled = await _db.Calls
+            .Where(c => c.ResponseStatus == CallResponseStatus.CancelledByDonor
+                     && c.CancelledAt >= cancelSince
+                     && openIds.Contains(c.CallRound.BloodRequestId))
+            .GroupBy(c => c.CallRound.BloodRequestId)
+            .Select(g => new { RequestId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.RequestId, x => x.Count, ct);
+
         // --- Thong ke hom nay ---
         var callsToday = _db.Calls.Where(c => c.SentAt >= todayStart);
         if (hid is { } h2) callsToday = callsToday.Where(c => c.CallRound.BloodRequest.HospitalId == h2);
@@ -114,6 +129,8 @@ public sealed class DispatcherHomeController : ControllerBase
             .Select(r =>
             {
                 int minutes = Math.Max(0, (int)(r.Deadline - now).TotalMinutes);
+                int onTheWay = awaiting.GetValueOrDefault(r.Id);
+                bool stillShort = r.UnitsNeeded - r.UnitsFulfilled - onTheWay > 0;
                 return new ActionItemDto
                 {
                     RequestId = r.Id,
@@ -124,10 +141,12 @@ public sealed class DispatcherHomeController : ControllerBase
                     MinutesRemaining = minutes,
                     DeadlineSoon = minutes < DeadlineSoonMinutes,
                     NotDispatched = !dispatched.Contains(r.Id),
-                    AwaitingConfirmation = awaiting.GetValueOrDefault(r.Id)
+                    AwaitingConfirmation = onTheWay,
+                    RecentCancellations = stillShort ? cancelled.GetValueOrDefault(r.Id) : 0
                 };
             })
-            .Where(a => a.DeadlineSoon || a.NotDispatched || a.AwaitingConfirmation > 0)
+            .Where(a => a.DeadlineSoon || a.NotDispatched || a.AwaitingConfirmation > 0
+                     || a.RecentCancellations > 0)
             .OrderBy(a => a.Deadline)
             .Take(MaxActionItems)
             .ToList();

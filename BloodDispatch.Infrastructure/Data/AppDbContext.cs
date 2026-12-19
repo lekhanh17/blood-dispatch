@@ -102,6 +102,14 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.HasIndex(c => new { c.ResponseStatus, c.ExpiresAt });
             e.Property(c => c.Score).HasPrecision(10, 4);
             e.Property(c => c.PredictedProbability).HasPrecision(5, 4);
+            e.Property(c => c.CancelReason).HasMaxLength(20);
+
+            // Concurrency token: moi lenh UPDATE kem dieu kien "trang thai van
+            // la gia tri da doc". Hai thao tac cung luc tren mot loi goi (nguoi
+            // hien huy / dieu phoi vien xac nhan Da hien) thi thao tac sau that
+            // bai ro rang thay vi ghi de len thao tac truoc. Khong doi cot nao
+            // trong bang, chi doi cau SQL EF sinh ra.
+            e.Property(c => c.ResponseStatus).IsConcurrencyToken();
             e.HasOne(c => c.Donor).WithMany(d => d.Calls)
              .HasForeignKey(c => c.DonorId).OnDelete(DeleteBehavior.Restrict);
         });

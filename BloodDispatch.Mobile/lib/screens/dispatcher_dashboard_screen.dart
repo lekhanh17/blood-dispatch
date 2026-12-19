@@ -565,6 +565,13 @@ class _ActionCard extends StatelessWidget {
                         background: AppColors.successPale,
                         foreground: AppColors.successDeep,
                       ),
+                    if (a.recentCancellations > 0)
+                      Pill(
+                        icon: Icons.person_remove_outlined,
+                        text: '${a.recentCancellations} người vừa báo hủy',
+                        background: AppColors.primaryTint,
+                        foreground: AppColors.error,
+                      ),
                   ],
                 ),
               ],

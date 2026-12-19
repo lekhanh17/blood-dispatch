@@ -483,7 +483,7 @@ public sealed class DispatchService
         if (call.ExpiresAt < now)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             throw new InvalidOperationException("Loi goi nay da het han.");
         }
 
@@ -494,7 +494,7 @@ public sealed class DispatchService
         if (request.Status != RequestStatus.Open)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             throw new InvalidOperationException(
                 "Yeu cau nay da du mau hoac da dong. Cam on ban!");
         }
@@ -503,7 +503,7 @@ public sealed class DispatchService
         {
             call.ResponseStatus = CallResponseStatus.Declined;
             call.RespondedAt = now;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             return await GetRequestAsync(request.Id, ct);
         }
 
@@ -529,7 +529,7 @@ public sealed class DispatchService
                 donor.IsAvailable = false;
             donor.UpdatedAt = now;
 
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
 
             _logger.LogInformation(
                 "Loi goi {CallId}: nguoi hien tu khai suc khoe khong dat, tam hoan {Days} ngay",
@@ -547,7 +547,7 @@ public sealed class DispatchService
         if (covered >= request.UnitsNeeded)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             throw new InvalidOperationException(
                 "Da co du nguoi nhan loi cho ca nay. Cam on ban!");
         }
@@ -562,7 +562,7 @@ public sealed class DispatchService
         // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
 
             if (nowCovered)
                 await ExpireOtherPendingAsync(request.Id, call.Id, ct);
@@ -611,7 +611,7 @@ public sealed class DispatchService
 
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
 
             // Du mau that su: khong ai can den nua
             if (justFulfilled)
@@ -634,7 +634,77 @@ public sealed class DispatchService
         var (call, request) = await LoadAcceptedCallAsync(requestId, callId, ct);
 
         call.ResponseStatus = CallResponseStatus.NoShow;
-        await _db.SaveChangesAsync(ct);
+        await SaveCallStatusAsync(ct);
+
+        return await GetRequestAsync(request.Id, ct);
+    }
+
+    // -----------------------------------------------------------------
+    // Nguoi hien da nhan loi nhung bao truoc la khong den duoc nua.
+    //
+    // Khac "Khong den" (NoShow) do dieu phoi vien danh dau sau khi het
+    // gio: o day nguoi hien chu dong bao, nen dieu phoi vien biet ngay va
+    // goi nguoi thay som. CountOnTheWayAsync chi dem Accepted, nen chuyen
+    // sang CancelledByDonor la so don vi con thieu tu tang tro lai, bam
+    // "Goi dot tiep theo" la thuat toan goi bu.
+    //
+    // Nguoi nay KHONG duoc goi lai cho chinh yeu cau nay (DispatchAsync da
+    // loai moi nguoi tung duoc goi cho yeu cau), tranh vua huy xong lai
+    // nhan dung loi goi do.
+    // -----------------------------------------------------------------
+    public async Task<BloodRequestDto> CancelByDonorAsync(
+        Guid callId, Guid callerDonorId, string reasonCode, CancellationToken ct = default)
+    {
+        if (!CallCancelReasons.IsValid(reasonCode))
+            throw new ArgumentException("Ly do huy khong hop le.", nameof(reasonCode));
+
+        var now = DateTimeOffset.Now;
+
+        var call = await _db.Calls
+            .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest).ThenInclude(b => b.Hospital)
+            .FirstOrDefaultAsync(c => c.Id == callId, ct)
+            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
+        // Chong IDOR giong RespondAsync: loi goi cua nguoi khac thi tra ve
+        // "khong tim thay", khong de lo ma nao ton tai.
+        if (call.DonorId != callerDonorId)
+            throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
+        // Chi huy duoc khi DANG tren duong den. Da hien roi (Donated) thi
+        // huy se lam sai so don vi; chua nhan loi (Pending) thi dung nut
+        // Tu choi; da bi danh dau Khong den thi khong con gi de huy.
+        if (call.ResponseStatus != CallResponseStatus.Accepted)
+            throw new InvalidOperationException(
+                "Chi huy duoc loi goi ban da nhan va dang tren duong den.");
+
+        call.ResponseStatus = CallResponseStatus.CancelledByDonor;
+        call.CancelledAt = now;
+        call.CancelReason = CallCancelReasons.Normalize(reasonCode);
+        await SaveCallStatusAsync(ct);
+
+        var request = call.CallRound.BloodRequest;
+
+        _logger.LogInformation(
+            "Loi goi {CallId}: nguoi hien tu huy, ly do {Reason}", callId, call.CancelReason);
+
+        // Bao dieu phoi vien cua benh vien. Nam SAU khi ghi: thong bao loi
+        // khong duoc lam mat viec huy da ghi (cung nguyen tac voi BUOC 3).
+        // Yeu cau da dong (du mau / qua han) thi khong can goi bu, khong bao.
+        if (request.Status == RequestStatus.Open)
+        {
+            int onTheWay = await CountOnTheWayAsync(request.Id, ct);
+            int stillNeeded = Math.Max(0, request.UnitsNeeded - request.UnitsFulfilled - onTheWay);
+
+            await _notifier.NotifyDispatchersAsync(
+                request,
+                title: $"Người hiến đã hủy – {FormatGroup(request.BloodGroup, request.RhFactor)}",
+                body: $"{MaskName(call.DonorId)} không đến được: "
+                    + $"{CallCancelReasons.Describe(call.CancelReason)}. "
+                    + (stillNeeded > 0
+                        ? $"Còn thiếu {stillNeeded} đơn vị, chạm để gọi đợt tiếp theo."
+                        : "Số người đang đến vẫn đủ."),
+                ct);
+        }
 
         return await GetRequestAsync(request.Id, ct);
     }
@@ -659,6 +729,28 @@ public sealed class DispatchService
                 "Chi xac nhan duoc loi goi dang o trang thai Da nhan loi.");
 
         return (call, call.CallRound.BloodRequest);
+    }
+
+    /// <summary>
+    /// Luu thay doi trang thai loi goi. Cot ResponseStatus la concurrency
+    /// token (AppDbContext): neu giua luc doc va luc ghi da co thao tac khac
+    /// doi trang thai (vd. nguoi hien bam huy dung luc dieu phoi vien quet
+    /// QR xac nhan Da hien), cau UPDATE khong khop dong nao va EF nem
+    /// DbUpdateConcurrencyException. Doi thanh InvalidOperationException de
+    /// controller tra 409 kem loi nhan ro rang, thay vi 500 hoac am tham ghi
+    /// de len ket qua cua nguoi kia.
+    /// </summary>
+    private async Task SaveCallStatusAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException(
+                "Trang thai loi goi vua duoc cap nhat o noi khac. Hay tai lai roi thu lai.");
+        }
     }
 
     /// <summary>So nguoi da nhan loi va dang tren duong den.</summary>
@@ -717,7 +809,8 @@ public sealed class DispatchService
     /// <summary>
     /// Lich su phan hoi cua moi nguoi hien trong 365 ngay qua, cung dinh
     /// nghia voi luc huan luyen tren du lieu mo phong:
-    ///   - Dong y   : Accepted, Donated, NoShow (nguoi do da noi "co")
+    ///   - Dong y   : Accepted, Donated, NoShow, CancelledByDonor (nguoi do
+    ///                da noi "co"; tu huy sau do khong doi viec da nhan loi)
     ///   - Tu choi  : Declined
     ///   - Im lang  : Expired
     /// Loi goi con Pending chi tinh vao tong so loi goi, chua co ket qua.
@@ -737,7 +830,8 @@ public sealed class DispatchService
             .ToListAsync(ct);
 
         static bool IsAccept(CallResponseStatus s) =>
-            s is CallResponseStatus.Accepted or CallResponseStatus.Donated or CallResponseStatus.NoShow;
+            s is CallResponseStatus.Accepted or CallResponseStatus.Donated
+              or CallResponseStatus.NoShow or CallResponseStatus.CancelledByDonor;
 
         var result = new Dictionary<Guid, DonorHistory>();
 

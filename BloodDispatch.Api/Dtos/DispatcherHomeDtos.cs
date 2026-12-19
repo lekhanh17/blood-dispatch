@@ -51,6 +51,12 @@ public sealed class ActionItemDto
 
     /// <summary>So nguoi da nhan loi, cho xac nhan tai benh vien.</summary>
     public int AwaitingConfirmation { get; set; }
+
+    /// <summary>
+    /// So nguoi tu huy trong 60 phut qua ma yeu cau van con thieu nguoi:
+    /// dieu phoi vien can goi dot tiep theo de bu vao.
+    /// </summary>
+    public int RecentCancellations { get; set; }
 }
 
 /// <summary>Ket qua tim loi goi "dang den" theo ma QR cua nguoi hien.</summary>

@@ -327,6 +327,18 @@ class _ProgressCard extends StatelessWidget {
                     icon: Icons.timer_off_outlined,
                     text: '${detail.expiredCount} hết hạn',
                   ),
+                if (detail.cancelledCount > 0)
+                  Pill(
+                    icon: Icons.person_remove_outlined,
+                    text: '${detail.cancelledCount} báo hủy',
+                    background: AppColors.primaryTint,
+                    foreground: AppColors.error,
+                  ),
+                if (detail.healthDeferredCount > 0)
+                  Pill(
+                    icon: Icons.health_and_safety_outlined,
+                    text: '${detail.healthDeferredCount} tạm hoãn sức khỏe',
+                  ),
               ],
             ),
           ],
@@ -747,6 +759,7 @@ class _CallCard extends StatelessWidget {
       'NoShow' => (AppColors.secondaryBg, AppColors.body),
       'Declined' => (AppColors.secondaryBg, AppColors.body),
       'Expired' => (AppColors.secondaryBg, AppColors.ash),
+      'CancelledByDonor' => (AppColors.primaryTint, AppColors.error),
       _ => (AppColors.canvas, AppColors.mute),
     };
 
@@ -779,6 +792,15 @@ class _CallCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text('${call.displayName} · ${call.contactPhone}',
                 style: AppText.captionSm),
+          ],
+
+          if (call.cancelReasonText != null &&
+              call.cancelReasonText!.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Lý do hủy: ${call.cancelReasonText}',
+              style: AppText.captionMd.copyWith(color: AppColors.error),
+            ),
           ],
 
           if (call.reason != null && call.reason!.isNotEmpty) ...[

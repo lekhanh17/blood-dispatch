@@ -122,6 +122,19 @@ public class Call
     public CallResponseStatus ResponseStatus { get; set; } = CallResponseStatus.Pending;
     public DateTimeOffset? RespondedAt { get; set; }
 
+    /// <summary>
+    /// Luc nguoi hien tu huy sau khi da nhan loi. RespondedAt van giu luc
+    /// nhan loi, de tinh duoc nguoi do da "giu cho" bao lau truoc khi huy.
+    /// </summary>
+    public DateTimeOffset? CancelledAt { get; set; }
+
+    /// <summary>
+    /// Ma ly do huy (xem CallCancelReasons). Luu MA chu khong luu chu tu do:
+    /// khong de nguoi hien go thong tin suc khoe chi tiet vao day, va dieu
+    /// phoi vien thong ke duoc theo tung ly do.
+    /// </summary>
+    public string? CancelReason { get; set; }
+
     public CallRound CallRound { get; set; } = null!;
     public Donor Donor { get; set; } = null!;
 }

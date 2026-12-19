@@ -170,6 +170,8 @@ public sealed class RequestsController : ControllerBase
                         c.ExpiresAt,
                         c.RespondedAt,
                         c.ResponseStatus,
+                        c.CancelReason,
+                        c.CancelledAt,
                         c.DistanceMeters,
                         c.TravelTimeMinutes,
                         c.PredictedProbability,
@@ -245,6 +247,8 @@ public sealed class RequestsController : ControllerBase
                         BloodGroupText =
                             c.Group + (c.Rh == RhFactor.Positive ? "+" : "-"),
                         Status = c.ResponseStatus.ToString(),
+                        CancelReasonText = CallCancelReasons.Describe(c.CancelReason),
+                        CancelledAt = c.CancelledAt,
                         ContactName = reveal ? contacts[c.DonorId].Name : null,
                         ContactPhone = reveal ? contacts[c.DonorId].Phone : null,
                         SentAt = c.SentAt,
@@ -281,6 +285,10 @@ public sealed class RequestsController : ControllerBase
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Declined),
             ExpiredCount =
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.Expired),
+            CancelledCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.CancelledByDonor),
+            HealthDeferredCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.HealthDeferred),
             Rounds = rounds
         });
     }

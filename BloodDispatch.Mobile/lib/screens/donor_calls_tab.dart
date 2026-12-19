@@ -14,6 +14,12 @@ import 'route_map_screen.dart';
 // =====================================================================
 // THE "LOI GOI" - noi nguoi hien nhan va tra loi loi goi khan cap.
 //
+// Hai phan:
+//   - "Dang tren duong den": loi goi da nhan. Xem lai dia chi, chi duong,
+//     va bao huy neu khong den duoc nua (de dieu phoi vien goi nguoi thay
+//     ngay, khong phai doi het gio moi danh dau Khong den).
+//   - "Dang can ban": loi goi cho tra loi.
+//
 // Chua co thong bao day nen the nay tu hoi lai may chu moi 30 giay.
 // Khi lam Firebase Cloud Messaging, loi goi se den ngay lap tuc va co
 // the bo co che hoi dinh ky nay.
@@ -36,6 +42,9 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       ref.invalidate(pendingCallsProvider);
+      // Yeu cau du mau hoac dieu phoi vien da xac nhan thi the "dang den"
+      // phai tu bien mat, khong de nguoi hien tiep tuc di.
+      ref.invalidate(activeCallsProvider);
     });
   }
 
@@ -47,6 +56,7 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
 
   Future<void> _reload() async {
     ref.invalidate(donorProfileProvider);
+    ref.invalidate(activeCallsProvider);
     try {
       await ref.refresh(pendingCallsProvider.future);
     } catch (_) {
@@ -125,9 +135,43 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
     ref.invalidate(pendingCallsProvider);
+    ref.invalidate(activeCallsProvider);
     ref.invalidate(callHistoryProvider);
     ref.invalidate(donorProfileProvider);
     ref.invalidate(donorHomeProvider);
+  }
+
+  // -------------------------------------------------------------------
+  /// Bao khong den duoc nua. Chon ly do -> gui may chu. Bam ra ngoai
+  /// bang chon = khong huy, loi goi van giu nguyen.
+  Future<void> _cancel(PendingCall call) async {
+    final String? reasonCode = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _CancelSheet(hospitalName: call.hospitalName),
+    );
+
+    if (reasonCode == null || !mounted) return;
+
+    setState(() => _busy.add(call.id));
+
+    String message;
+    try {
+      await ref.read(donorRepositoryProvider).cancelCall(call.id, reasonCode);
+      message = 'Đã báo hủy. Cảm ơn bạn đã báo sớm, '
+          'điều phối viên sẽ gọi người khác.';
+    } catch (e) {
+      message = e.toString().replaceFirst('Exception: ', '');
+    }
+
+    if (!mounted) return;
+
+    setState(() => _busy.remove(call.id));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+    ref.invalidate(activeCallsProvider);
+    ref.invalidate(callHistoryProvider);
   }
 
   // -------------------------------------------------------------------
@@ -135,6 +179,13 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
   Widget build(BuildContext context) {
     final AsyncValue<List<PendingCall>> calls = ref.watch(pendingCallsProvider);
     final AsyncValue<DonorProfile> profile = ref.watch(donorProfileProvider);
+
+    // Loi khi tai danh sach "dang den" khong chan phan con lai: chi an the
+    // nay, nguoi hien van tra loi duoc loi goi moi.
+    final List<PendingCall> active = ref.watch(activeCallsProvider).maybeWhen(
+          data: (List<PendingCall> l) => l,
+          orElse: () => const <PendingCall>[],
+        );
 
     final bool available = profile.maybeWhen(
       data: (DonorProfile p) => p.isAvailable,
@@ -172,6 +223,24 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
 
           const SizedBox(height: AppSpacing.xxl),
 
+          if (active.isNotEmpty) ...[
+            Text('Bạn đang trên đường đến', style: AppText.headingLg),
+            const SizedBox(height: AppSpacing.md),
+            for (final PendingCall c in active)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: _ActiveCallCard(
+                  call: c,
+                  busy: _busy.contains(c.id),
+                  onCancel: () => _cancel(c),
+                  onRoute: c.hasHospitalLocation
+                      ? () => _openRoute(c, me)
+                      : null,
+                ),
+              ),
+            const SizedBox(height: AppSpacing.xl),
+          ],
+
           calls.when(
             loading: () => const Padding(
               padding: EdgeInsets.all(AppSpacing.xxl),
@@ -184,6 +253,12 @@ class _DonorCallsTabState extends ConsumerState<DonorCallsTab> {
               onAction: _reload,
             ),
             data: (List<PendingCall> list) {
+              // Dang tren duong den thi khong hien "chua co ca nao can ban"
+              // ngay ben duoi - de nguoi hien hieu nham la ca kia da huy.
+              if (list.isEmpty && active.isNotEmpty) {
+                return const SizedBox.shrink();
+              }
+
               if (list.isEmpty) {
                 return StateView(
                   icon: Icons.volunteer_activism_outlined,
@@ -457,6 +532,260 @@ class _CallCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+/// Loi goi da nhan, dang tren duong den. Khong con dem nguoc tra loi;
+/// thay vao do la so dien thoai benh vien, chi duong va nut bao huy.
+class _ActiveCallCard extends StatelessWidget {
+  const _ActiveCallCard({
+    required this.call,
+    required this.busy,
+    required this.onCancel,
+    this.onRoute,
+  });
+
+  final PendingCall call;
+  final bool busy;
+  final VoidCallback onCancel;
+
+  /// Mo man chi duong. Null thi an nut (chua co toa do benh vien).
+  final VoidCallback? onRoute;
+
+  @override
+  Widget build(BuildContext context) {
+    final DateFormat tf = DateFormat('HH:mm');
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: AppRadius.rMd,
+        border: Border.all(color: AppColors.successDeep, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              BloodBadge(call.bloodGroupText),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(call.hospitalName, style: AppText.headingMd),
+                    if (call.hospitalAddress.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(call.hospitalAddress, style: AppText.captionSm),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: AppSpacing.md),
+
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Pill(
+                icon: Icons.directions_bike_outlined,
+                text: 'Khoảng ${call.travelTimeMinutes} phút',
+                background: AppColors.successPale,
+                foreground: AppColors.successDeep,
+              ),
+              Pill(
+                icon: Icons.flag_outlined,
+                text: 'Hạn chót ${tf.format(call.deadline.toLocal())}',
+              ),
+              if (call.hospitalPhone != null && call.hospitalPhone!.isNotEmpty)
+                Pill(icon: Icons.phone_outlined, text: call.hospitalPhone!),
+            ],
+          ),
+
+          const SizedBox(height: AppSpacing.lg),
+
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Không đến được',
+                  variant: AppButtonVariant.secondary,
+                  expand: true,
+                  loading: busy,
+                  onPressed: busy ? null : onCancel,
+                ),
+              ),
+              if (onRoute != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: AppButton(
+                    label: 'Chỉ đường',
+                    expand: true,
+                    onPressed: onRoute,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+/// Chon ly do bao huy. Tra ve ma ly do, hoac null neu dong bang chon.
+/// Phai chon ly do moi bat nut xac nhan: dieu phoi vien can biet de
+/// quyet dinh goi bu ngay hay cho.
+class _CancelSheet extends ConsumerStatefulWidget {
+  const _CancelSheet({required this.hospitalName});
+
+  final String hospitalName;
+
+  @override
+  ConsumerState<_CancelSheet> createState() => _CancelSheetState();
+}
+
+class _CancelSheetState extends ConsumerState<_CancelSheet> {
+  String? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<List<CancelReason>> reasons =
+        ref.watch(cancelReasonsProvider);
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: const BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Báo không đến được?', style: AppText.headingLg),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '${widget.hospitalName} sẽ được báo ngay để gọi người khác. '
+              'Báo sớm giúp người bệnh không phải chờ.',
+              style: AppText.bodyMd,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+
+            reasons.when(
+              loading: () => const Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              error: (Object e, StackTrace _) => NoticeBox(
+                tone: NoticeTone.error,
+                message: e.toString().replaceFirst('Exception: ', ''),
+              ),
+              data: (List<CancelReason> list) => Column(
+                children: [
+                  for (final CancelReason r in list)
+                    _ReasonTile(
+                      text: r.text,
+                      selected: _selected == r.code,
+                      onTap: () => setState(() => _selected = r.code),
+                    ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(
+                    label: 'Vẫn sẽ đến',
+                    variant: AppButtonVariant.secondary,
+                    expand: true,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: AppButton(
+                    label: 'Báo hủy',
+                    expand: true,
+                    onPressed: _selected == null
+                        ? null
+                        : () => Navigator.of(context).pop(_selected),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Mot dong ly do trong bang chon. Dung Semantics de trinh doc man hinh
+/// doc duoc trang thai dang chon.
+class _ReasonTile extends StatelessWidget {
+  const _ReasonTile({
+    required this.text,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String text;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? AppColors.surfaceCard : AppColors.canvas,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.rMd,
+            side: BorderSide(
+              color: selected ? AppColors.ink : AppColors.hairline,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: AppRadius.rMd,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    selected
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 20,
+                    color: selected ? AppColors.ink : AppColors.mute,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(child: Text(text, style: AppText.bodyMd)),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

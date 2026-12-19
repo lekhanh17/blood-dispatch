@@ -19,6 +19,30 @@ namespace BloodDispatch.Api.Services;
 public interface INotificationSender
 {
     Task SendCallsAsync(BloodRequest request, IReadOnlyList<Call> calls, CancellationToken ct = default);
+
+    /// <summary>
+    /// Bao cho dieu phoi vien cua benh vien so huu yeu cau (vd. nguoi hien
+    /// vua tu huy). Chi gui toi tai khoan co HospitalId trung voi benh vien
+    /// cua yeu cau: benh vien khac khong can, va khong duoc biet ca nay.
+    /// </summary>
+    Task NotifyDispatchersAsync(
+        BloodRequest request, string title, string body, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Tim token thiet bi cua dieu phoi vien thuoc mot benh vien. Dung chung
+/// cho hai cai dat de cach chon nguoi nhan khong lech nhau.
+/// </summary>
+internal static class DispatcherDevices
+{
+    public static Task<List<string>> TokensForHospitalAsync(
+        AppDbContext db, Guid hospitalId, CancellationToken ct)
+        => (from dv in db.Devices
+            join u in db.Users on dv.UserId equals u.Id
+            where u.HospitalId == hospitalId
+            select dv.FcmToken)
+           .Distinct()
+           .ToListAsync(ct);
 }
 
 /// <summary>
@@ -62,5 +86,15 @@ public sealed class ConsoleNotificationSender : INotificationSender
               + "cach {Km:F1} km, het han luc {ExpiresAt:HH:mm}",
                 call.DonorId, call.PredictedProbability,
                 call.DistanceMeters / 1000.0, call.ExpiresAt);
+    }
+
+    public async Task NotifyDispatchersAsync(
+        BloodRequest request, string title, string body, CancellationToken ct = default)
+    {
+        var tokens = await DispatcherDevices.TokensForHospitalAsync(_db, request.HospitalId, ct);
+
+        _logger.LogInformation(
+            "Bao dieu phoi vien yeu cau {RequestId} ({TokenCount} thiet bi): {Title} - {Body}",
+            request.Id, tokens.Count, title, body);
     }
 }

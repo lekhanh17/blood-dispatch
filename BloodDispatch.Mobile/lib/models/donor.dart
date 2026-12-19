@@ -144,7 +144,8 @@ class CallHistoryEntry {
   final DateTime sentAt;
   final DateTime? respondedAt;
 
-  /// Pending / Accepted / Declined / Expired / Snoozed / Donated / NoShow
+  /// Pending / Accepted / Declined / Expired / Snoozed / Donated / NoShow /
+  /// HealthDeferred / CancelledByDonor
   final String status;
 
   /// Trang thai cua yeu cau mau: Open / Fulfilled / Failed / Cancelled
@@ -170,6 +171,7 @@ class CallHistoryEntry {
         'Expired' => 'Hết hạn',
         'Snoozed' => 'Để sau',
         'HealthDeferred' => 'Tạm hoãn (sức khỏe)',
+        'CancelledByDonor' => 'Đã báo hủy',
         _ => 'Đang chờ',
       };
 
@@ -185,6 +187,21 @@ class CallHistoryEntry {
         status: (j['status'] ?? 'Pending') as String,
         requestStatus: (j['requestStatus'] ?? 'Open') as String,
         distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+// ---------------------------------------------------------------------
+/// Ly do huy sau khi da nhan loi - GET /calls/cancel-reasons.
+/// Danh sach do may chu quyet dinh, ung dung chi hien thanh nut chon.
+class CancelReason {
+  final String code;
+  final String text;
+
+  const CancelReason({required this.code, required this.text});
+
+  factory CancelReason.fromJson(Map<String, dynamic> j) => CancelReason(
+        code: (j['code'] ?? '') as String,
+        text: (j['text'] ?? '') as String,
       );
 }
 

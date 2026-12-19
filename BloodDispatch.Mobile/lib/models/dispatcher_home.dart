@@ -76,6 +76,9 @@ class ActionItem {
   final bool notDispatched;
   final int awaitingConfirmation;
 
+  /// So nguoi vua bao huy (60 phut qua) ma yeu cau van con thieu nguoi
+  final int recentCancellations;
+
   const ActionItem({
     required this.requestId,
     required this.bloodGroupText,
@@ -86,6 +89,7 @@ class ActionItem {
     required this.deadlineSoon,
     required this.notDispatched,
     required this.awaitingConfirmation,
+    this.recentCancellations = 0,
   });
 
   factory ActionItem.fromJson(Map<String, dynamic> j) => ActionItem(
@@ -98,6 +102,7 @@ class ActionItem {
         deadlineSoon: (j['deadlineSoon'] ?? false) as bool,
         notDispatched: (j['notDispatched'] ?? false) as bool,
         awaitingConfirmation: (j['awaitingConfirmation'] ?? 0) as int,
+        recentCancellations: (j['recentCancellations'] ?? 0) as int,
       );
 }
 

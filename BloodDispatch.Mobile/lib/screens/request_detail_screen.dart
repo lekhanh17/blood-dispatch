@@ -339,6 +339,11 @@ class _ProgressCard extends StatelessWidget {
                     icon: Icons.health_and_safety_outlined,
                     text: '${detail.healthDeferredCount} tạm hoãn sức khỏe',
                   ),
+                if (detail.closedOnTheWayCount > 0)
+                  Pill(
+                    icon: Icons.event_busy_outlined,
+                    text: '${detail.closedOnTheWayCount} chưa xác nhận khi đóng ca',
+                  ),
               ],
             ),
           ],

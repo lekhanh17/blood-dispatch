@@ -14,7 +14,7 @@ class CallItem {
   final String bloodGroupText;
 
   /// Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow /
-  /// HealthDeferred / CancelledByDonor
+  /// HealthDeferred / CancelledByDonor / RequestClosed
   final String status;
 
   /// Ly do nguoi hien bao huy (chu hien thi). Chi co khi status la
@@ -75,6 +75,7 @@ class CallItem {
         'Snoozed' => 'Để sau',
         'HealthDeferred' => 'Tạm hoãn (sức khỏe)',
         'CancelledByDonor' => 'Đã báo hủy',
+        'RequestClosed' => 'Ca đã đóng',
         _ => 'Đang chờ',
       };
 
@@ -198,6 +199,9 @@ class RequestDetail {
   /// Bam dong y nhung tu khai suc khoe khong dat
   final int healthDeferredCount;
 
+  /// Da nhan loi nhung ca da dong truoc khi xac nhan
+  final int closedOnTheWayCount;
+
   final List<CallRoundItem> rounds;
 
   const RequestDetail({
@@ -210,12 +214,13 @@ class RequestDetail {
     required this.expiredCount,
     this.cancelledCount = 0,
     this.healthDeferredCount = 0,
+    this.closedOnTheWayCount = 0,
     required this.rounds,
   });
 
   int get totalCalls => pendingCount + acceptedCount + donatedCount +
       noShowCount + declinedCount + expiredCount + cancelledCount +
-      healthDeferredCount;
+      healthDeferredCount + closedOnTheWayCount;
 
   /// Nguoi dang tren duong den, cho xac nhan tai benh vien (moi dot goi)
   List<CallItem> get awaitingConfirmation => [
@@ -235,6 +240,7 @@ class RequestDetail {
         expiredCount: (j['expiredCount'] ?? 0) as int,
         cancelledCount: (j['cancelledCount'] ?? 0) as int,
         healthDeferredCount: (j['healthDeferredCount'] ?? 0) as int,
+        closedOnTheWayCount: (j['closedOnTheWayCount'] ?? 0) as int,
         rounds: ((j['rounds'] ?? []) as List)
             .map((e) => CallRoundItem.fromJson(e as Map<String, dynamic>))
             .toList(),

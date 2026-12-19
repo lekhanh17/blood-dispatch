@@ -110,6 +110,16 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             // bai ro rang thay vi ghi de len thao tac truoc. Khong doi cot nao
             // trong bang, chi doi cau SQL EF sinh ra.
             e.Property(c => c.ResponseStatus).IsConcurrencyToken();
+
+            // Moi nguoi hien chi co TOI DA MOT loi goi "song" (Pending = 1 hoac
+            // Accepted = 2) tai mot thoi diem, tren moi benh vien. Kiem tra o
+            // DispatchService van ho khi hai benh vien bam dieu phoi cung luc;
+            // chi muc duy nhat co loc nay chan o tang CSDL. So 1 va 2 phai khop
+            // enum CallResponseStatus - doi enum thi phai sua ca dong nay.
+            e.HasIndex(c => c.DonorId)
+             .IsUnique()
+             .HasFilter("[ResponseStatus] IN (1, 2)")
+             .HasDatabaseName("UX_Calls_Donor_Live");
             e.HasOne(c => c.Donor).WithMany(d => d.Calls)
              .HasForeignKey(c => c.DonorId).OnDelete(DeleteBehavior.Restrict);
         });

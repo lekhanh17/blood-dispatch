@@ -289,6 +289,8 @@ public sealed class RequestsController : ControllerBase
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.CancelledByDonor),
             HealthDeferredCount =
                 allCalls.Count(c => c.ResponseStatus == CallResponseStatus.HealthDeferred),
+            ClosedOnTheWayCount =
+                allCalls.Count(c => c.ResponseStatus == CallResponseStatus.RequestClosed),
             Rounds = rounds
         });
     }

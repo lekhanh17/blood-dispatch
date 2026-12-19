@@ -145,7 +145,7 @@ class CallHistoryEntry {
   final DateTime? respondedAt;
 
   /// Pending / Accepted / Declined / Expired / Snoozed / Donated / NoShow /
-  /// HealthDeferred / CancelledByDonor
+  /// HealthDeferred / CancelledByDonor / RequestClosed
   final String status;
 
   /// Trang thai cua yeu cau mau: Open / Fulfilled / Failed / Cancelled
@@ -172,6 +172,7 @@ class CallHistoryEntry {
         'Snoozed' => 'Để sau',
         'HealthDeferred' => 'Tạm hoãn (sức khỏe)',
         'CancelledByDonor' => 'Đã báo hủy',
+        'RequestClosed' => 'Ca đã đóng',
         _ => 'Đang chờ',
       };
 

@@ -35,6 +35,9 @@ public sealed class RequestDetailDto
     /// </summary>
     public int HealthDeferredCount { get; set; }
 
+    /// <summary>Da nhan loi nhung ca da dong truoc khi ai xac nhan (RequestClosed).</summary>
+    public int ClosedOnTheWayCount { get; set; }
+
     public List<CallRoundDto> Rounds { get; set; } = new();
 }
 
@@ -65,7 +68,7 @@ public sealed class CallDto
     public string DisplayName { get; set; } = string.Empty;
     public string BloodGroupText { get; set; } = string.Empty;
 
-    /// <summary>Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow / HealthDeferred / CancelledByDonor.</summary>
+    /// <summary>Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow / HealthDeferred / CancelledByDonor / RequestClosed.</summary>
     public string Status { get; set; } = string.Empty;
 
     /// <summary>Ly do nguoi hien tu huy (chu hien thi), chi co khi Status = CancelledByDonor.</summary>

@@ -32,15 +32,24 @@ internal static class TestDb
     /// Mo them mot DbContext tren CUNG CSDL bo nho (cung ten), de mo phong
     /// hai request chay song song tren cung du lieu.
     /// </summary>
-    public static AppDbContext Create(string databaseName)
+    public static AppDbContext Create(string databaseName, params IInterceptor[] interceptors)
     {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
+        var builder = new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(databaseName)
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options;
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
 
-        return new AppDbContext(options);
+        if (interceptors.Length > 0) builder.AddInterceptors(interceptors);
+
+        return new AppDbContext(builder.Options);
     }
+
+    /// <summary>Them nhieu nguoi hien du dieu kien, cach nhau mot chut.</summary>
+    public static List<Donor> AddDonors(
+        AppDbContext db, int count, double startOffset = 0.010,
+        BloodGroup group = BloodGroup.O, RhFactor rh = RhFactor.Positive)
+        => Enumerable.Range(0, count)
+            .Select(i => AddDonor(db, group, rh, startOffset + i * 0.001))
+            .ToList();
 
     /// <summary>Diem (kinh do, vi do) quanh trung tam TP.HCM.</summary>
     public static Point At(double lng, double lat) => Geo.CreatePoint(new Coordinate(lng, lat));

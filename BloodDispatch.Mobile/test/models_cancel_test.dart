@@ -75,11 +75,27 @@ void main() {
       'expiredCount': 0,
       'cancelledCount': 1,
       'healthDeferredCount': 1,
+      'closedOnTheWayCount': 1,
       'rounds': <dynamic>[],
     });
     expect(d.cancelledCount, 1);
     expect(d.healthDeferredCount, 1);
-    expect(d.totalCalls, 4);
+    expect(d.closedOnTheWayCount, 1);
+    expect(d.totalCalls, 5);
+  });
+
+  test('Mục 6.1: lời gọi bị đóng vì ca đã đóng có nhãn riêng', () {
+    expect(CallItem.fromJson(_call('RequestClosed')).statusLabel, 'Ca đã đóng');
+    expect(
+        CallHistoryEntry.fromJson({
+          'id': 'c1',
+          'hospitalName': 'BV',
+          'bloodGroup': 'O',
+          'rhFactor': 'Positive',
+          'sentAt': '2026-12-19T09:30:00+07:00',
+          'status': 'RequestClosed',
+        }).statusLabel,
+        'Ca đã đóng');
   });
 
   test('ActionItem đọc số người vừa báo hủy, mặc định 0', () {

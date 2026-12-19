@@ -7,9 +7,11 @@ namespace BloodDispatch.Api.Services;
 // =====================================================================
 // TAC VU NEN DON DU LIEU HET HAN
 //
-// Chay mot phut mot lan, lam hai viec:
+// Chay mot phut mot lan, lam ba viec:
 //   1. Yeu cau mau qua han chot ma van Open  -> chuyen sang Failed.
 //   2. Loi goi qua thoi han phan hoi ma van Pending -> chuyen sang Expired.
+//   3. Don loi goi "treo" cua yeu cau da dong (CallHousekeeping) de nguoi
+//      hien khong bi chi muc UX_Calls_Donor_Live khoa mai mai.
 //
 // Vi sao can? Khong co no thi danh sach "yeu cau dang mo" cu day dan cac
 // yeu cau chet tu nhieu ngay truoc, va bang Calls khong bao gio phan anh
@@ -86,10 +88,17 @@ public sealed class ExpiryCleanupService : BackgroundService
                     s => s.SetProperty(r => r.Status, RequestStatus.Failed)
                           .SetProperty(r => r.ClosedAt, now), ct);
 
-            if (expiredCalls > 0 || failedRequests > 0)
+            // Chay SAU khi danh dau yeu cau qua han: loi goi cua yeu cau vua
+            // chuyen Failed duoc don ngay trong cung lan quet.
+            var housekeeping = await CallHousekeeping.SweepAsync(db, now, ct);
+
+            if (expiredCalls > 0 || failedRequests > 0
+                || housekeeping.ExpiredPending > 0 || housekeeping.ClosedAccepted > 0)
                 _logger.LogInformation(
-                    "Da don: {Calls} loi goi het han, {Requests} yeu cau qua han chot",
-                    expiredCalls, failedRequests);
+                    "Da don: {Calls} loi goi het han, {Requests} yeu cau qua han chot, "
+                  + "{Stale} loi goi cho cua yeu cau da dong, {Closed} nguoi dang den o yeu cau da dong",
+                    expiredCalls, failedRequests,
+                    housekeeping.ExpiredPending, housekeeping.ClosedAccepted);
         }
         catch (OperationCanceledException)
         {

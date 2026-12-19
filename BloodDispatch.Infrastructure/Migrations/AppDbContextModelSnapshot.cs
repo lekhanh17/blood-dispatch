@@ -162,6 +162,11 @@ namespace BloodDispatch.Infrastructure.Migrations
 
                     b.HasIndex("CallRoundId");
 
+                    b.HasIndex("DonorId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Calls_Donor_Live")
+                        .HasFilter("[ResponseStatus] IN (1, 2)");
+
                     b.HasIndex("DonorId", "SentAt");
 
                     b.HasIndex("ResponseStatus", "ExpiresAt");

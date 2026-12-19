@@ -15,7 +15,12 @@ public enum RequestStatus { Open = 1, Fulfilled = 2, Failed = 3, Cancelled = 4 }
 //                  khoe, khong kip). Khac NoShow: nguoi hien chu dong bao,
 //                  dieu phoi vien biet ngay de goi nguoi thay, khong phai
 //                  doi het gio moi danh dau Khong den.
+// RequestClosed  = da nhan loi nhung yeu cau da dong (qua han chot, bi huy,
+//                  hoac du mau tu lau) ma chua ai xac nhan Da hien / Khong
+//                  den. Tac vu nen tu chuyen sang trang thai nay de nguoi
+//                  hien khong bi "treo" o trang thai dang den mai mai (chi
+//                  muc duy nhat UX_Calls_Donor_Live se chan moi loi goi moi).
 // Them gia tri o cuoi, KHONG doi so cu: cot ResponseStatus luu dang so.
-public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snoozed = 4, Expired = 5, Donated = 6, NoShow = 7, HealthDeferred = 8, CancelledByDonor = 9 }
+public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snoozed = 4, Expired = 5, Donated = 6, NoShow = 7, HealthDeferred = 8, CancelledByDonor = 9, RequestClosed = 10 }
 
 public enum NotificationChannel { Fcm = 1, Sms = 2, Zalo = 3 }

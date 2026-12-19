@@ -2,6 +2,7 @@
 using BloodDispatch.Api.Dtos;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Infrastructure.Data;
+using BloodDispatch.Optimization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +27,12 @@ public sealed class DonorsController : ControllerBase
 {
     private readonly AppDbContext _db;
 
-    private const int MinGapDays = 84;
+    /// <summary>
+    /// Gian cach mac dinh cua bo giai (84 ngay sau mau toan phan, 14 ngay
+    /// sau gan tach - TT26 Dieu 6). Dung chung mot nguon voi bo giai de ngay
+    /// "duoc hien lai" tren ung dung khop voi viec co duoc goi hay khong.
+    /// </summary>
+    private static readonly SolverOptions GapRules = new();
 
     public DonorsController(AppDbContext db) => _db = db;
 
@@ -54,7 +60,7 @@ public sealed class DonorsController : ControllerBase
             c => c.DonorId == donor.Id && c.SentAt >= since, ct);
 
         DateOnly? nextEligible = donor.LastDonationDate is { } last
-            ? last.AddDays(MinGapDays)
+            ? last.AddDays(BloodComponents.MinGapDays(donor.LastDonationComponent, GapRules))
             : null;
 
         int age = today.Year - donor.DateOfBirth.Year;

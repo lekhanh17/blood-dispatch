@@ -55,6 +55,12 @@ public sealed class DonorCandidate
     /// bat Dispatch:ScreeningPass:Enabled.
     /// </summary>
     public double ScreeningPassProbability { get; init; } = 1.0;
+
+    /// <summary>
+    /// Che pham da hien lan gan nhat (muc 6.4) - quyet dinh gian cach toi
+    /// thieu (TT26 Dieu 6 khoan 4). Null = khong ro, tinh nhu mau toan phan.
+    /// </summary>
+    public BloodComponent? LastDonationComponent { get; init; }
 }
 
 /// <summary>Mot yeu cau mau can dieu phoi.</summary>
@@ -67,13 +73,20 @@ public sealed class BloodRequestInput
     public required int UnitsNeeded { get; init; }
     public required DateTimeOffset Deadline { get; init; }
     public required RequestPriority Priority { get; init; }
+
+    /// <summary>Che pham can (muc 6.4). Mac dinh mau toan phan: hanh vi cu.</summary>
+    public BloodComponent Component { get; init; } = BloodComponent.WholeBlood;
 }
 
 /// <summary>Tham so cua bai toan toi uu.</summary>
 public sealed class SolverOptions
 {
     // --- Rang buoc cung ---
+    /// <summary>Gian cach sau lan hien mau toan phan / hong cau (TT26 Dieu 6 khoan 1: 12 tuan).</summary>
     public int MinGapDays { get; init; } = 84;
+
+    /// <summary>Gian cach sau lan gan tach tieu cau / huyet tuong (TT26 Dieu 6 khoan 2: 02 tuan).</summary>
+    public int MinApheresisGapDays { get; init; } = 14;
     public int MinAge { get; init; } = 18;
     public int MaxAge { get; init; } = 60;
 
@@ -161,6 +174,7 @@ public sealed class SolverOptions
         IReadOnlySet<Guid>? pinned = null) => new()
         {
             MinGapDays = MinGapDays,
+            MinApheresisGapDays = MinApheresisGapDays,
             MinAge = MinAge,
             MaxAge = MaxAge,
             MinWeightKg = MinWeightKg,

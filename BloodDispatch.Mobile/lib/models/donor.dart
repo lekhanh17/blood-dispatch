@@ -4,6 +4,8 @@
 // bloodGroup "A", rhFactor "Positive", priority "Urgent".
 // =====================================================================
 
+import 'blood_component.dart';
+
 String bloodText(String group, String rh) =>
     '$group${rh == 'Positive' ? '+' : '-'}';
 
@@ -76,6 +78,10 @@ class PendingCall {
   final String hospitalAddress;
   final String? hospitalPhone;
   final String bloodGroupText;
+
+  /// Ma che pham (muc 6.4): nguoi hien can biet la hien mau hay gan tach.
+  final String component;
+
   final String priority;
   final DateTime deadline;
   final int unitsStillNeeded;
@@ -103,6 +109,7 @@ class PendingCall {
     required this.hospitalAddress,
     required this.hospitalPhone,
     required this.bloodGroupText,
+    this.component = BloodComponents.wholeBlood,
     required this.priority,
     required this.deadline,
     required this.unitsStillNeeded,
@@ -117,6 +124,8 @@ class PendingCall {
   });
 
   bool get hasPreScreening => preScreeningSubmittedAt != null;
+
+  bool get isApheresis => BloodComponents.isApheresis(component);
 
   /// So phut con lai de tra loi truoc khi loi goi het han.
   int get minutesToRespond => expiresAt.difference(DateTime.now()).inMinutes;
@@ -135,6 +144,7 @@ class PendingCall {
           (j['bloodGroup'] ?? '') as String,
           (j['rhFactor'] ?? 'Positive') as String,
         ),
+        component: BloodComponents.parse(j['component']),
         priority: (j['priority'] ?? 'Normal') as String,
         deadline: DateTime.parse(j['deadline'] as String),
         unitsStillNeeded: (j['unitsStillNeeded'] ?? 0) as int,

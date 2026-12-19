@@ -1,3 +1,4 @@
+import 'blood_component.dart';
 import 'inventory.dart';
 import 'pre_screening.dart';
 
@@ -66,6 +67,10 @@ class ActionItem {
   final String requestId;
   final String bloodGroupText;
 
+  /// Ma che pham (muc 6.4) va nhan cua may chu.
+  final String component;
+  final String componentText;
+
   /// "Normal" / "Urgent" / "Critical"
   final String priority;
 
@@ -83,6 +88,8 @@ class ActionItem {
   const ActionItem({
     required this.requestId,
     required this.bloodGroupText,
+    this.component = BloodComponents.wholeBlood,
+    this.componentText = '',
     required this.priority,
     required this.unitsRemaining,
     required this.deadline,
@@ -93,9 +100,16 @@ class ActionItem {
     this.recentCancellations = 0,
   });
 
+  bool get isWholeBlood => component == BloodComponents.wholeBlood;
+
+  String get componentLabel =>
+      componentText.isNotEmpty ? componentText : BloodComponents.label(component);
+
   factory ActionItem.fromJson(Map<String, dynamic> j) => ActionItem(
         requestId: j['requestId'] as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        component: BloodComponents.parse(j['component']),
+        componentText: (j['componentText'] ?? '') as String,
         priority: (j['priority'] ?? 'Normal') as String,
         unitsRemaining: (j['unitsRemaining'] ?? 0) as int,
         deadline: DateTime.parse(j['deadline'] as String),

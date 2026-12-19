@@ -125,18 +125,14 @@ public sealed class DispatchService
         // khong goi du nguoi hien: phan da lay van dung duoc, phan thieu
         // chuyen sang dieu phoi lien vien nhu binh thuong.
         // -------------------------------------------------------------
-        var stock = await _db.BloodInventories.FirstOrDefaultAsync(
-            i => i.HospitalId == request.HospitalId
-              && i.BloodGroup == request.BloodGroup
-              && i.RhFactor == request.RhFactor, ct);
-
-        int fromStock = stock is null ? 0 : Math.Min(Math.Max(stock.UnitsAvailable, 0), remaining);
+        // Muc 6.4: chi lay DUNG che pham va nhom, bo lo qua han, lo het han
+        // som lay truoc (FEFO); moi lo lay ra ghi mot dong so cai.
+        int fromStock = await InventoryStore.TakeAsync(
+            _db, request.HospitalId, request.BloodGroup, request.RhFactor, request.Component,
+            remaining, DateOnly.FromDateTime(now.Date), now, request.Id, userId: null, ct);
 
         if (fromStock > 0)
         {
-            stock!.UnitsAvailable -= fromStock;
-            stock.UpdatedAt = now;
-
             request.UnitsFulfilled += fromStock;
             remaining -= fromStock;
 
@@ -150,14 +146,30 @@ public sealed class DispatchService
 
             // Kho bu du phan con thieu: huy cac loi goi cu con dang cho de
             // khong ai den thua. Ghi kho va huy loi goi trong MOT giao dich.
-            await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+            try
             {
+                await using var tx = await _db.Database.BeginTransactionAsync(ct);
                 await _db.SaveChangesAsync(ct);
 
                 if (remaining <= 0)
                     await ExpireOtherPendingAsync(request.Id, Guid.Empty, ct);
 
                 await tx.CommitAsync(ct);
+            }
+            catch (DbUpdateException e) when (IsWriteConflict(e))
+            {
+                // Muc 6.4: UnitsAvailable la concurrency token - lan dieu phoi
+                // khac (hoac dieu phoi vien sua kho) vua lay cung lo. Doc lai
+                // kho va thu mot lan nua; van trung thi bao bam lai.
+                _db.ChangeTracker.Clear();
+                if (writeAttempt == 0)
+                    return await DispatchCoreAsync(requestId, writeAttempt: 1, ct);
+
+                return new DispatchResponseDto
+                {
+                    IsFeasible = false,
+                    Message = "Kho vua thay doi trong luc dieu phoi. Hay bam dieu phoi lai sau it giay."
+                };
             }
 
             _logger.LogInformation(
@@ -204,6 +216,7 @@ public sealed class DispatchService
                 d.HealthEligible,
                 d.DeferredUntil,
                 d.LastDonationDate,
+                d.LastDonationComponent,
                 Meters = d.Location.Distance(hospitalLocation),
                 // Lay nguyen doi tuong Point roi doc X / Y trong bo nho.
                 // Voi kieu geography cua SQL Server: X la KINH do, Y la VI do.
@@ -241,7 +254,7 @@ public sealed class DispatchService
         // khong duoc goi cho ca nay).
         int busyCompatible = donorRows.Count(d =>
             !calledSet.Contains(d.Id) && busySet.Contains(d.Id)
-            && BloodCompatibility.CanReceive(request.BloodGroup, request.RhFactor, d.BloodGroup, d.RhFactor));
+            && BloodComponents.CanReceive(request.Component, request.BloodGroup, request.RhFactor, d.BloodGroup, d.RhFactor));
 
         // So loi goi moi nguoi da nhan trong 30 ngay qua - phuc vu rang buoc C5
         var since = now.AddDays(-30);
@@ -290,7 +303,9 @@ public sealed class DispatchService
                     History = histories.GetValueOrDefault(d.Id),
                     // Muc 6.9: 1,0 khi chua bat Dispatch:ScreeningPass.
                     ScreeningPassProbability =
-                        _tuning.ScreeningPassFor(WeeksSince(d.LastDonationDate, today))
+                        _tuning.ScreeningPassFor(WeeksSince(d.LastDonationDate, today)),
+                    // Muc 6.4: gian cach tinh theo loai da hien lan gan nhat.
+                    LastDonationComponent = d.LastDonationComponent
                 }
             })
             .ToList();
@@ -303,7 +318,8 @@ public sealed class DispatchService
             RhFactor = request.RhFactor,
             UnitsNeeded = remaining,
             Deadline = request.Deadline,
-            Priority = request.Priority
+            Priority = request.Priority,
+            Component = request.Component
         };
 
         // -------------------------------------------------------------
@@ -682,12 +698,15 @@ public sealed class DispatchService
             HospitalId = request.HospitalId,
             BloodRequestId = request.Id,
             DonatedAt = now,
-            VolumeMl = 350
+            VolumeMl = 350,
+            Component = request.Component
         });
 
         // Bat dau tinh khoang cach 84 ngay tu hom nay
         var donor = await _db.Donors.FirstAsync(d => d.Id == call.DonorId, ct);
         donor.LastDonationDate = DateOnly.FromDateTime(now.Date);
+        // Muc 6.4: lan sau tinh gian cach theo che pham vua hien (TT26 Dieu 6).
+        donor.LastDonationComponent = request.Component;
         donor.UpdatedAt = now;
 
         bool justFulfilled = false;
@@ -875,6 +894,8 @@ public sealed class DispatchService
             Id = r.Id,
             HospitalName = r.Hospital.Name,
             BloodGroupText = FormatGroup(r.BloodGroup, r.RhFactor),
+            Component = r.Component,
+            ComponentText = ComponentInfo.Text(r.Component),
             UnitsNeeded = r.UnitsNeeded,
             UnitsFulfilled = r.UnitsFulfilled,
             Deadline = r.Deadline,
@@ -960,20 +981,34 @@ public sealed class DispatchService
     {
         var here = request.Hospital.Location;
 
-        return await _db.BloodInventories
-            .Include(i => i.Hospital)
+        var today = DateOnly.FromDateTime(DateTimeOffset.Now.Date);
+
+        // Muc 6.4: dung che pham, bo lo qua han, cong cac lo cua mot benh vien.
+        var lots = await _db.BloodInventories
             .Where(i => i.HospitalId != request.HospitalId
                      && i.BloodGroup == request.BloodGroup
                      && i.RhFactor == request.RhFactor
-                     && i.UnitsAvailable > 0)
-            .OrderByDescending(i => i.UnitsAvailable)
-            .Select(i => new InventoryHintDto
+                     && i.Component == request.Component)
+            .Usable(today)
+            .Select(i => new
             {
-                HospitalName = i.Hospital.Name,
-                UnitsAvailable = i.UnitsAvailable,
-                DistanceKm = Math.Round(i.Hospital.Location.Distance(here) / 1000.0, 1)
+                i.HospitalId,
+                i.Hospital.Name,
+                i.UnitsAvailable,
+                Meters = i.Hospital.Location.Distance(here)
             })
             .ToListAsync(ct);
+
+        return lots
+            .GroupBy(l => l.HospitalId)
+            .Select(g => new InventoryHintDto
+            {
+                HospitalName = g.First().Name,
+                UnitsAvailable = g.Sum(l => l.UnitsAvailable),
+                DistanceKm = Math.Round(g.First().Meters / 1000.0, 1)
+            })
+            .OrderByDescending(h => h.UnitsAvailable)
+            .ToList();
     }
 
     private static List<ExclusionDto> BuildBreakdown(

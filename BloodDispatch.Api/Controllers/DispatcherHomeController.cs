@@ -73,6 +73,7 @@ public sealed class DispatcherHomeController : ControllerBase
                 r.Id,
                 r.BloodGroup,
                 r.RhFactor,
+                r.Component,
                 r.Priority,
                 r.UnitsNeeded,
                 r.UnitsFulfilled,
@@ -136,6 +137,8 @@ public sealed class DispatcherHomeController : ControllerBase
                 {
                     RequestId = r.Id,
                     BloodGroupText = FormatGroup(r.BloodGroup, r.RhFactor),
+                    Component = r.Component,
+                    ComponentText = ComponentInfo.Text(r.Component),
                     Priority = r.Priority.ToString(),
                     UnitsRemaining = Math.Max(0, r.UnitsNeeded - r.UnitsFulfilled),
                     Deadline = r.Deadline,
@@ -163,22 +166,20 @@ public sealed class DispatcherHomeController : ControllerBase
                 .Select(x => x.Name)
                 .FirstOrDefaultAsync(ct) ?? string.Empty;
 
-            var rows = await _db.BloodInventories
-                .AsNoTracking()
-                .Where(i => i.HospitalId == h4)
-                .ToListAsync(ct);
-
-            var byKey = rows.ToDictionary(r => (r.BloodGroup, r.RhFactor));
+            // Muc 6.4: tong cac lo co hong cau (mau toan phan + khoi hong cau)
+            // con dung duoc - lo qua han khong tinh.
+            var stock = await InventoryStore.RedCellStockAsync(
+                _db, new[] { h4 }, DateOnly.FromDateTime(now.Date), ct);
 
             inventory = AllGroups.Select(g =>
             {
-                byKey.TryGetValue((g.Group, g.Rh), out var row);
+                stock.TryGetValue((h4, g.Group, g.Rh), out var row);
                 return new InventoryItemDto
                 {
                     BloodGroup = g.Group,
                     RhFactor = g.Rh,
                     BloodGroupText = FormatGroup(g.Group, g.Rh),
-                    UnitsAvailable = row?.UnitsAvailable ?? 0,
+                    UnitsAvailable = row?.Units ?? 0,
                     UpdatedAt = row?.UpdatedAt
                 };
             }).ToList();

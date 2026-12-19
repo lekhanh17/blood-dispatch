@@ -24,3 +24,17 @@ public enum RequestStatus { Open = 1, Fulfilled = 2, Failed = 3, Cancelled = 4 }
 public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snoozed = 4, Expired = 5, Donated = 6, NoShow = 7, HealthDeferred = 8, CancelledByDonor = 9, RequestClosed = 10 }
 
 public enum NotificationChannel { Fcm = 1, Sms = 2, Zalo = 3 }
+
+// Che pham mau (muc 6.4). Yeu cau mau ghi ro can che pham nao; kho dem
+// theo che pham. Platelets / Plasma: nguoi hien hien bang GAN TACH.
+// Luu dang so - chi THEM o cuoi, khong doi so cu.
+public enum BloodComponent { WholeBlood = 1, RedCells = 2, Platelets = 3, Plasma = 4 }
+
+// Ly do mot lan thay doi ton kho (so cai kho - muc 6.4, la dau vao cua
+// canh bao sap thieu mau muc 6.8). Luu dang so - chi THEM o cuoi.
+//   Received = nhap kho (lo moi)
+//   Issued   = xuat cho mot yeu cau mau (he thong tu lay khi dieu phoi, hoac
+//              dieu phoi vien ghi da phat)
+//   Adjusted = dieu chinh sau kiem ke
+//   Expired  = huy vi qua han dung
+public enum InventoryMovementReason { Received = 1, Issued = 2, Adjusted = 3, Expired = 4 }

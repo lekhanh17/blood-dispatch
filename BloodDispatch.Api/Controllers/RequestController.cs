@@ -85,6 +85,9 @@ public sealed class RequestsController : ControllerBase
         if (dto.UnitsNeeded is < 1 or > 20)
             return BadRequest(new { message = "So don vi mau phai tu 1 den 20." });
 
+        if (!Enum.IsDefined(dto.Component))
+            return BadRequest(new { message = "Che pham khong hop le." });
+
         if (dto.Deadline <= DateTimeOffset.Now)
             return BadRequest(new { message = "Han chot phai o tuong lai." });
 
@@ -98,6 +101,7 @@ public sealed class RequestsController : ControllerBase
             HospitalId = dto.HospitalId,
             BloodGroup = dto.BloodGroup,
             RhFactor = dto.RhFactor,
+            Component = dto.Component,
             UnitsNeeded = dto.UnitsNeeded,
             UnitsFulfilled = 0,
             Deadline = dto.Deadline,

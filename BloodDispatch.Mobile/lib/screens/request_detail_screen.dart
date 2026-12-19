@@ -221,6 +221,12 @@ class _Header extends StatelessWidget {
                 '${request.unitsFulfilled}/${request.unitsNeeded} đơn vị',
                 style: AppText.headingXl,
               ),
+              // Muc 6.4: che pham luon hien o day de khong ai nham tieu
+              // cau / huyet tuong voi mau toan phan.
+              Text(
+                request.componentLabel,
+                style: AppText.bodySmStrong,
+              ),
               const SizedBox(height: AppSpacing.xxs),
               Text.rich(
                 TextSpan(

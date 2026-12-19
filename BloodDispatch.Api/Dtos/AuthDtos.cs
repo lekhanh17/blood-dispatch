@@ -76,7 +76,10 @@ public sealed class DonorProfileDto
     public DateOnly? LastDonationDate { get; set; }
     public int TotalDonations { get; set; }
 
-    /// <summary>Ngay som nhat duoc hien lai, tinh theo khoang gian cach 84 ngay.</summary>
+    /// <summary>
+    /// Ngay som nhat duoc hien lai: 84 ngay sau mau toan phan / hong cau,
+    /// 14 ngay sau gan tach tieu cau / huyet tuong (TT26 Dieu 6, muc 6.4).
+    /// </summary>
     public DateOnly? NextEligibleDate { get; set; }
     public bool EligibleNow { get; set; }
 

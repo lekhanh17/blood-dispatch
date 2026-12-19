@@ -1,4 +1,6 @@
-﻿namespace BloodDispatch.Api.Dtos;
+﻿using BloodDispatch.Domain.Enums;
+
+namespace BloodDispatch.Api.Dtos;
 
 // =====================================================================
 // DTO cua man "Trang chu" dieu phoi vien.
@@ -38,6 +40,11 @@ public sealed class ActionItemDto
 {
     public Guid RequestId { get; set; }
     public string BloodGroupText { get; set; } = string.Empty;
+
+    /// <summary>Che pham can (muc 6.4).</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+    public string ComponentText { get; set; } = string.Empty;
+
     public string Priority { get; set; } = string.Empty;
     public int UnitsRemaining { get; set; }
     public DateTimeOffset Deadline { get; set; }

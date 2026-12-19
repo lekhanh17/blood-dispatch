@@ -304,8 +304,10 @@ public sealed class DispatchSolver
             if (d.BloodGroup != r.BloodGroup || d.RhFactor != r.RhFactor)
                 return ExclusionReason.BloodIncompatible;
         }
-        else if (!BloodCompatibility.CanReceive(r.BloodGroup, r.RhFactor, d.BloodGroup, d.RhFactor))
+        else if (!BloodComponents.CanReceive(r.Component, r.BloodGroup, r.RhFactor, d.BloodGroup, d.RhFactor))
         {
+            // Muc 6.4: quy tac tuong thich tuy che pham (huyet tuong nguoc
+            // voi hong cau). Mau toan phan van dung bang hong cau nhu cu.
             return ExclusionReason.BloodIncompatible;
         }
 
@@ -317,8 +319,10 @@ public sealed class DispatchSolver
         // C2 - giãn cách hiến máu
         if (d.WeeksSinceLastDonation != int.MaxValue)
         {
+            // Muc 6.4: gian cach theo loai da hien lan gan nhat (TT26 Dieu 6).
             int daysSince = d.WeeksSinceLastDonation * 7;
-            if (daysSince < o.MinGapDays) return ExclusionReason.DonationGapNotMet;
+            if (daysSince < BloodComponents.MinGapDays(d.LastDonationComponent, o))
+                return ExclusionReason.DonationGapNotMet;
         }
 
         // C3 - khả năng đến kịp hạn chốt

@@ -509,7 +509,10 @@ class _ActionCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${a.unitsRemaining} đơn vị còn thiếu',
+                Text(
+                    a.isWholeBlood
+                        ? '${a.unitsRemaining} đơn vị còn thiếu'
+                        : '${a.unitsRemaining} đơn vị ${a.componentLabel.toLowerCase()} còn thiếu',
                     style: AppText.bodyStrong),
                 const SizedBox(height: 2),
                 Text(

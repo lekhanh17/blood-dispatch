@@ -1,4 +1,5 @@
 ﻿using BloodDispatch.Domain.Entities;
+using BloodDispatch.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<PreScreening> PreScreenings => Set<PreScreening>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<BloodInventory> BloodInventories => Set<BloodInventory>();
+    public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<DecisionLog> DecisionLogs => Set<DecisionLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -149,7 +151,30 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
 
         b.Entity<BloodInventory>(e =>
         {
-            e.HasIndex(i => new { i.HospitalId, i.BloodGroup, i.RhFactor }).IsUnique();
+            // Muc 6.4: moi dong la mot lo (cung nhom, che pham, han dung).
+            // Chi muc duy nhat cu (benh vien, nhom, Rh) doi thanh co them che
+            // pham va han dung. EF tu them loc "[ExpiryDate] IS NOT NULL" nen
+            // dong "chua ro han" khong bi rang buoc - nhung chi du lieu cu moi
+            // co dong do (toi da mot dong moi nhom, tu chi muc cu); he thong
+            // khong bao gio tao dong khong han moi (nhap lo luon co han).
+            //
+            // Cot Component cua du lieu cu: migration dat mac dinh 1 (mau toan
+            // phan) cho cac dong co san. Mo hinh KHONG khai bao mac dinh CSDL
+            // vi C# luon gan gia tri hop le (xem InventoryLotsAndComponents).
+            e.HasIndex(i => new { i.HospitalId, i.BloodGroup, i.RhFactor, i.Component, i.ExpiryDate })
+             .IsUnique();
+
+            // Hai lan dieu phoi cung lay mot lo, hoac dieu phoi vien sua dung
+            // luc he thong lay mau: lenh sau that bai ro rang thay vi tru sai.
+            e.Property(i => i.UnitsAvailable).IsConcurrencyToken();
+        });
+
+        b.Entity<InventoryMovement>(e =>
+        {
+            // Truy van chinh: tieu thu cua mot benh vien theo thoi gian (muc 6.8).
+            e.HasIndex(m => new { m.HospitalId, m.CreatedAt });
+            e.HasOne<Hospital>().WithMany()
+             .HasForeignKey(m => m.HospitalId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<DecisionLog>(e =>

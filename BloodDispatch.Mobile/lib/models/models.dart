@@ -10,6 +10,8 @@
 // ("A", "Positive", "Urgent") chu khong phai so.
 // =====================================================================
 
+import 'blood_component.dart';
+
 class AuthResult {
   final String userId;
   final String? donorId;
@@ -54,6 +56,11 @@ class BloodRequestModel {
   final String id;
   final String hospitalName;
   final String bloodGroupText;
+
+  /// Ma che pham (muc 6.4) - xem BloodComponents.
+  final String component;
+  final String componentText;
+
   final int unitsNeeded;
   final int unitsFulfilled;
   final DateTime deadline;
@@ -68,6 +75,8 @@ class BloodRequestModel {
     required this.id,
     required this.hospitalName,
     required this.bloodGroupText,
+    this.component = BloodComponents.wholeBlood,
+    this.componentText = '',
     required this.unitsNeeded,
     required this.unitsFulfilled,
     required this.deadline,
@@ -80,12 +89,20 @@ class BloodRequestModel {
   });
 
   int get unitsRemaining => unitsNeeded - unitsFulfilled;
+
+  bool get isWholeBlood => component == BloodComponents.wholeBlood;
+
+  /// Nhan che pham: uu tien chu cua may chu.
+  String get componentLabel =>
+      componentText.isNotEmpty ? componentText : BloodComponents.label(component);
   double get progress => unitsNeeded == 0 ? 0 : unitsFulfilled / unitsNeeded;
 
   factory BloodRequestModel.fromJson(Map<String, dynamic> j) => BloodRequestModel(
         id: j['id'] as String,
         hospitalName: (j['hospitalName'] ?? '') as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        component: BloodComponents.parse(j['component']),
+        componentText: (j['componentText'] ?? '') as String,
         unitsNeeded: (j['unitsNeeded'] ?? 0) as int,
         unitsFulfilled: (j['unitsFulfilled'] ?? 0) as int,
         deadline: DateTime.parse(j['deadline'] as String),

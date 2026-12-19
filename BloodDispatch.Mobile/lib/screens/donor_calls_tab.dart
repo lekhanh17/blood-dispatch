@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
+import '../models/blood_component.dart';
 import '../models/donor.dart';
 import '../models/pre_screening.dart';
 import '../providers/donor_provider.dart';
@@ -558,6 +559,14 @@ class _CallCard extends StatelessWidget {
                   spacing: AppSpacing.xs,
                   runSpacing: AppSpacing.xs,
                   children: [
+                    // Muc 6.4: gan tach mat lau hon - noi truoc khi nhan loi.
+                    if (call.isApheresis)
+                      Pill(
+                        icon: Icons.bloodtype_outlined,
+                        text: BloodComponents.donorAction(call.component),
+                        background: AppColors.primaryTint,
+                        foreground: AppColors.primaryPressed,
+                      ),
                     Pill(
                       icon: Icons.place_outlined,
                       text: '${call.distanceKm.toStringAsFixed(1)} km',
@@ -680,6 +689,13 @@ class _ActiveCallCard extends StatelessWidget {
             spacing: AppSpacing.xs,
             runSpacing: AppSpacing.xs,
             children: [
+              if (call.isApheresis)
+                Pill(
+                  icon: Icons.bloodtype_outlined,
+                  text: BloodComponents.donorAction(call.component),
+                  background: AppColors.primaryTint,
+                  foreground: AppColors.primaryPressed,
+                ),
               Pill(
                 icon: Icons.directions_bike_outlined,
                 text: 'Khoảng ${call.travelTimeMinutes} phút',

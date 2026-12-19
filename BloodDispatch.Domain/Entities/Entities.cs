@@ -29,6 +29,14 @@ public class Donor
 
     public DateOnly? LastDonationDate { get; set; }
 
+    /// <summary>
+    /// Che pham da hien o lan gan nhat (muc 6.4). Thong tu 26/2013/TT-BYT
+    /// Dieu 6: gian cach tinh theo loai da hien lan gan nhat - mau toan phan
+    /// 12 tuan, gan tach tieu cau / huyet tuong 2 tuan. Null = khong ro, tinh
+    /// nhu mau toan phan (an toan hon).
+    /// </summary>
+    public BloodComponent? LastDonationComponent { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -58,6 +66,9 @@ public class Donation
     public DateTimeOffset DonatedAt { get; set; }
     public int VolumeMl { get; set; }
 
+    /// <summary>Che pham da hien (muc 6.4) - theo che pham cua yeu cau.</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
     public Donor Donor { get; set; } = null!;
     public Hospital Hospital { get; set; } = null!;
     public BloodRequest? BloodRequest { get; set; }
@@ -70,6 +81,10 @@ public class BloodRequest
 
     public BloodGroup BloodGroup { get; set; }
     public RhFactor RhFactor { get; set; }
+
+    /// <summary>Che pham can (muc 6.4). Mac dinh mau toan phan nhu truoc.</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
     public int UnitsNeeded { get; set; }
     public int UnitsFulfilled { get; set; }
 
@@ -193,16 +208,55 @@ public class Device
     public DateTimeOffset LastSeenAt { get; set; }
 }
 
+/// <summary>
+/// Mot LO trong kho (muc 6.4): so don vi cung nhom mau, cung che pham, cung
+/// han dung. Cac tui cung han dung duoc gop chung mot dong.
+///
+/// ExpiryDate null = so lieu cu nhap truoc khi co han dung (khong ro han).
+/// Van tinh la con dung, nhung lay SAU cac lo co han (FEFO).
+/// </summary>
 public class BloodInventory
 {
     public Guid Id { get; set; }
     public Guid HospitalId { get; set; }
     public BloodGroup BloodGroup { get; set; }
     public RhFactor RhFactor { get; set; }
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
+    /// <summary>Dung duoc het ngay nay; tu ngay hom sau la qua han.</summary>
+    public DateOnly? ExpiryDate { get; set; }
+
     public int UnitsAvailable { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
     public Hospital Hospital { get; set; } = null!;
+}
+
+/// <summary>
+/// So cai kho (muc 6.4): MOI thay doi ton kho ghi mot dong. Khong sua, khong
+/// xoa. Dung de truy vet va de tinh muc tieu thu trung binh (muc 6.8).
+/// </summary>
+public class InventoryMovement
+{
+    public Guid Id { get; set; }
+    public Guid HospitalId { get; set; }
+    public BloodGroup BloodGroup { get; set; }
+    public RhFactor RhFactor { get; set; }
+    public BloodComponent Component { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
+
+    /// <summary>Duong = nhap them, am = lay ra.</summary>
+    public int Delta { get; set; }
+
+    public InventoryMovementReason Reason { get; set; }
+
+    /// <summary>Yeu cau mau lien quan (khi xuat cho yeu cau).</summary>
+    public Guid? BloodRequestId { get; set; }
+
+    /// <summary>Nguoi thao tac; null = he thong tu lam (dieu phoi, quet han).</summary>
+    public Guid? UserId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public class DecisionLog

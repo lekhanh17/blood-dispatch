@@ -68,6 +68,8 @@ public sealed class CallsController : ControllerBase
                 HospitalLongitude = (double?)c.CallRound.BloodRequest.Hospital.Location.X,
                 BloodGroup = c.CallRound.BloodRequest.BloodGroup,
                 RhFactor = c.CallRound.BloodRequest.RhFactor,
+                // Muc 6.4: nguoi hien can biet la hien mau hay gan tach.
+                Component = c.CallRound.BloodRequest.Component,
                 Priority = c.CallRound.BloodRequest.Priority,
                 Deadline = c.CallRound.BloodRequest.Deadline,
                 UnitsStillNeeded = c.CallRound.BloodRequest.UnitsNeeded
@@ -115,6 +117,8 @@ public sealed class CallsController : ControllerBase
                 HospitalLongitude = (double?)c.CallRound.BloodRequest.Hospital.Location.X,
                 BloodGroup = c.CallRound.BloodRequest.BloodGroup,
                 RhFactor = c.CallRound.BloodRequest.RhFactor,
+                // Muc 6.4: nguoi hien can biet la hien mau hay gan tach.
+                Component = c.CallRound.BloodRequest.Component,
                 Priority = c.CallRound.BloodRequest.Priority,
                 Deadline = c.CallRound.BloodRequest.Deadline,
                 UnitsStillNeeded = c.CallRound.BloodRequest.UnitsNeeded

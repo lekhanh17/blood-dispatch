@@ -123,6 +123,32 @@ internal static class TestDb
         return r;
     }
 
+    /// <summary>Them mot lo vao kho (muc 6.4). expiry null = lo cu khong ro han.</summary>
+    public static BloodInventory AddLot(
+        AppDbContext db, Hospital hospital, int units,
+        BloodComponent component = BloodComponent.WholeBlood,
+        DateOnly? expiry = null,
+        BloodGroup group = BloodGroup.O,
+        RhFactor rh = RhFactor.Positive)
+    {
+        var lot = new BloodInventory
+        {
+            Id = Guid.NewGuid(),
+            HospitalId = hospital.Id,
+            BloodGroup = group,
+            RhFactor = rh,
+            Component = component,
+            ExpiryDate = expiry,
+            UnitsAvailable = units,
+            UpdatedAt = DateTimeOffset.Now.AddDays(-1)
+        };
+        db.BloodInventories.Add(lot);
+        return lot;
+    }
+
+    /// <summary>Hom nay cong them [days] ngay.</summary>
+    public static DateOnly Day(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days);
+
     /// <summary>Them mot dot goi kem mot loi goi cho nguoi hien voi trang thai cho truoc.</summary>
     public static Call AddCall(
         AppDbContext db,

@@ -19,6 +19,10 @@ public sealed class CreateRequestDto
     public Guid HospitalId { get; set; }
     public BloodGroup BloodGroup { get; set; }
     public RhFactor RhFactor { get; set; }
+
+    /// <summary>Che pham can (muc 6.4). Khong gui = mau toan phan.</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
     public int UnitsNeeded { get; set; }
     public DateTimeOffset Deadline { get; set; }
     public RequestPriority Priority { get; set; }
@@ -30,6 +34,11 @@ public sealed class BloodRequestDto
     public Guid Id { get; set; }
     public string HospitalName { get; set; } = string.Empty;
     public string BloodGroupText { get; set; } = string.Empty;
+
+    /// <summary>Che pham can (muc 6.4).</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+    public string ComponentText { get; set; } = string.Empty;
+
     public int UnitsNeeded { get; set; }
     public int UnitsFulfilled { get; set; }
     public DateTimeOffset Deadline { get; set; }

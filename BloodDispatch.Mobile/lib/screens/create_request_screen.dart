@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
+import '../models/blood_component.dart';
 import '../providers/auth_provider.dart';
 import '../providers/request_provider.dart';
 
@@ -28,6 +29,7 @@ class CreateRequestScreen extends ConsumerStatefulWidget {
 class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
   String _bloodGroup = 'O';
   String _rhFactor = 'Positive';
+  String _component = BloodComponents.wholeBlood;
   int _units = 2;
   int _hoursToDeadline = 4;
   String _priority = 'Urgent';
@@ -55,6 +57,7 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
             hospitalId: user!.hospitalId!,
             bloodGroup: _bloodGroup,
             rhFactor: _rhFactor,
+            component: _component,
             unitsNeeded: _units,
             deadline: DateTime.now().add(Duration(hours: _hoursToDeadline)),
             priority: _priority,
@@ -167,6 +170,36 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
             const NoticeBox(
               message: 'Nhóm Rh âm chỉ chiếm khoảng 0,1% dân số. Hệ thống có '
                   'thể báo không khả thi và đề nghị điều phối liên viện.',
+            ),
+          ],
+
+          const SizedBox(height: AppSpacing.xxl),
+
+          // ---- Che pham (muc 6.4) ----
+          _Section(
+            label: 'Chế phẩm cần',
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final String code in BloodComponents.all)
+                  AppChip(
+                    label: BloodComponents.shortLabel(code),
+                    selected: _component == code,
+                    onTap: () => setState(() => _component = code),
+                  ),
+              ],
+            ),
+          ),
+          if (BloodComponents.isApheresis(_component)) ...[
+            const SizedBox(height: AppSpacing.md),
+            NoticeBox(
+              message: _component == BloodComponents.plasma
+                  ? 'Huyết tương: người cho nhóm AB dùng được cho mọi nhóm, '
+                      'nhóm O chỉ cho nhóm O. Người hiến sẽ hiến bằng gạn tách.'
+                  : 'Tiểu cầu: người hiến hiến bằng gạn tách (lâu hơn hiến máu '
+                      'thường). Hệ thống chọn người có nhóm phù hợp với huyết '
+                      'tương của bệnh nhân.',
             ),
           ],
 

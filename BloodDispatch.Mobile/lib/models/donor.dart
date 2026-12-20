@@ -4,6 +4,8 @@
 // bloodGroup "A", rhFactor "Positive", priority "Urgent".
 // =====================================================================
 
+import 'blood_component.dart';
+
 String bloodText(String group, String rh) =>
     '$group${rh == 'Positive' ? '+' : '-'}';
 
@@ -76,6 +78,10 @@ class PendingCall {
   final String hospitalAddress;
   final String? hospitalPhone;
   final String bloodGroupText;
+
+  /// Ma che pham (muc 6.4): nguoi hien can biet la hien mau hay gan tach.
+  final String component;
+
   final String priority;
   final DateTime deadline;
   final int unitsStillNeeded;
@@ -89,6 +95,13 @@ class PendingCall {
   final double? hospitalLatitude;
   final double? hospitalLongitude;
 
+  /// Muc 6.9 - chi co o danh sach "dang den" (/calls/active).
+  /// Gio den nguoi hien da bao; null = chua bao.
+  final DateTime? etaAt;
+
+  /// Luc gui phieu khai truoc gan nhat; null = chua khai.
+  final DateTime? preScreeningSubmittedAt;
+
   const PendingCall({
     required this.id,
     required this.requestId,
@@ -96,6 +109,7 @@ class PendingCall {
     required this.hospitalAddress,
     required this.hospitalPhone,
     required this.bloodGroupText,
+    this.component = BloodComponents.wholeBlood,
     required this.priority,
     required this.deadline,
     required this.unitsStillNeeded,
@@ -105,7 +119,13 @@ class PendingCall {
     required this.expiresAt,
     this.hospitalLatitude,
     this.hospitalLongitude,
+    this.etaAt,
+    this.preScreeningSubmittedAt,
   });
+
+  bool get hasPreScreening => preScreeningSubmittedAt != null;
+
+  bool get isApheresis => BloodComponents.isApheresis(component);
 
   /// So phut con lai de tra loi truoc khi loi goi het han.
   int get minutesToRespond => expiresAt.difference(DateTime.now()).inMinutes;
@@ -124,6 +144,7 @@ class PendingCall {
           (j['bloodGroup'] ?? '') as String,
           (j['rhFactor'] ?? 'Positive') as String,
         ),
+        component: BloodComponents.parse(j['component']),
         priority: (j['priority'] ?? 'Normal') as String,
         deadline: DateTime.parse(j['deadline'] as String),
         unitsStillNeeded: (j['unitsStillNeeded'] ?? 0) as int,
@@ -133,6 +154,10 @@ class PendingCall {
         expiresAt: DateTime.parse(j['expiresAt'] as String),
         hospitalLatitude: (j['hospitalLatitude'] as num?)?.toDouble(),
         hospitalLongitude: (j['hospitalLongitude'] as num?)?.toDouble(),
+        etaAt: j['etaAt'] == null ? null : DateTime.tryParse(j['etaAt'] as String),
+        preScreeningSubmittedAt: j['preScreeningSubmittedAt'] == null
+            ? null
+            : DateTime.tryParse(j['preScreeningSubmittedAt'] as String),
       );
 }
 
@@ -144,7 +169,8 @@ class CallHistoryEntry {
   final DateTime sentAt;
   final DateTime? respondedAt;
 
-  /// Pending / Accepted / Declined / Expired / Snoozed / Donated / NoShow
+  /// Pending / Accepted / Declined / Expired / Snoozed / Donated / NoShow /
+  /// HealthDeferred / CancelledByDonor / RequestClosed
   final String status;
 
   /// Trang thai cua yeu cau mau: Open / Fulfilled / Failed / Cancelled
@@ -170,6 +196,8 @@ class CallHistoryEntry {
         'Expired' => 'Hết hạn',
         'Snoozed' => 'Để sau',
         'HealthDeferred' => 'Tạm hoãn (sức khỏe)',
+        'CancelledByDonor' => 'Đã báo hủy',
+        'RequestClosed' => 'Ca đã đóng',
         _ => 'Đang chờ',
       };
 
@@ -185,6 +213,21 @@ class CallHistoryEntry {
         status: (j['status'] ?? 'Pending') as String,
         requestStatus: (j['requestStatus'] ?? 'Open') as String,
         distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+// ---------------------------------------------------------------------
+/// Ly do huy sau khi da nhan loi - GET /calls/cancel-reasons.
+/// Danh sach do may chu quyet dinh, ung dung chi hien thanh nut chon.
+class CancelReason {
+  final String code;
+  final String text;
+
+  const CancelReason({required this.code, required this.text});
+
+  factory CancelReason.fromJson(Map<String, dynamic> j) => CancelReason(
+        code: (j['code'] ?? '') as String,
+        text: (j['text'] ?? '') as String,
       );
 }
 

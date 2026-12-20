@@ -19,7 +19,9 @@ namespace BloodDispatch.Api.Controllers;
 // can dem lai.
 //
 // Nhan (y):
-//   1 = nhan loi  : Accepted, Donated, NoShow (NoShow van la da nhan loi)
+//   1 = nhan loi  : Accepted, Donated, NoShow, CancelledByDonor, RequestClosed
+//                   (khong den, tu huy, ca dong truoc khi xac nhan: van la
+//                   da nhan loi)
 //   0 = khong     : Declined, Expired
 //   bo qua        : Pending (chua co ket qua), HealthDeferred (tu khai suc
 //                   khoe - khong phai hanh vi), Snoozed
@@ -78,6 +80,7 @@ public sealed class AiPerformanceController : ControllerBase
         var resolved = new[]
         {
             CallResponseStatus.Accepted, CallResponseStatus.Donated, CallResponseStatus.NoShow,
+            CallResponseStatus.CancelledByDonor, CallResponseStatus.RequestClosed,
             CallResponseStatus.Declined, CallResponseStatus.Expired
         };
 
@@ -124,9 +127,13 @@ public sealed class AiPerformanceController : ControllerBase
     // =================================================================
     private sealed record Sample(string Estimator, double P, CallResponseStatus Status)
     {
+        // CancelledByDonor van la "da nhan loi": mo hinh du doan kha nang
+        // nguoi do noi "co", viec huy sau do la chuyen khac.
         public bool Accepted => Status is CallResponseStatus.Accepted
                                     or CallResponseStatus.Donated
-                                    or CallResponseStatus.NoShow;
+                                    or CallResponseStatus.NoShow
+                                    or CallResponseStatus.CancelledByDonor
+                                    or CallResponseStatus.RequestClosed;
     }
 
     private static string ReadEstimator(string json)

@@ -5,10 +5,13 @@ import 'package:intl/intl.dart';
 import '../core/auto_refresh.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
+import '../models/dispatcher_home.dart';
 import '../models/models.dart';
 import '../models/round.dart';
 import '../providers/detail_provider.dart';
+import '../providers/dispatcher_home_provider.dart';
 import '../providers/request_provider.dart';
+import 'arrival_check_in_screen.dart';
 import 'dispatch_result_screen.dart';
 import 'qr_scan_screen.dart';
 
@@ -218,6 +221,12 @@ class _Header extends StatelessWidget {
                 '${request.unitsFulfilled}/${request.unitsNeeded} đơn vị',
                 style: AppText.headingXl,
               ),
+              // Muc 6.4: che pham luon hien o day de khong ai nham tieu
+              // cau / huyet tuong voi mau toan phan.
+              Text(
+                request.componentLabel,
+                style: AppText.bodySmStrong,
+              ),
               const SizedBox(height: AppSpacing.xxs),
               Text.rich(
                 TextSpan(
@@ -327,6 +336,23 @@ class _ProgressCard extends StatelessWidget {
                     icon: Icons.timer_off_outlined,
                     text: '${detail.expiredCount} hết hạn',
                   ),
+                if (detail.cancelledCount > 0)
+                  Pill(
+                    icon: Icons.person_remove_outlined,
+                    text: '${detail.cancelledCount} báo hủy',
+                    background: AppColors.primaryTint,
+                    foreground: AppColors.error,
+                  ),
+                if (detail.healthDeferredCount > 0)
+                  Pill(
+                    icon: Icons.health_and_safety_outlined,
+                    text: '${detail.healthDeferredCount} tạm hoãn sức khỏe',
+                  ),
+                if (detail.closedOnTheWayCount > 0)
+                  Pill(
+                    icon: Icons.event_busy_outlined,
+                    text: '${detail.closedOnTheWayCount} chưa xác nhận khi đóng ca',
+                  ),
               ],
             ),
           ],
@@ -365,6 +391,11 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
     );
     if (!ok || !mounted) return;
 
+    await _commit(call, donated: donated);
+  }
+
+  /// Gui ket qua len may chu (da duoc xac nhan o man hinh truoc).
+  Future<void> _commit(CallItem call, {required bool donated}) async {
     setState(() => _busyCallId = call.id);
 
     try {
@@ -395,7 +426,9 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
   }
 
   /// Quet ma QR tren "The nguoi hien mau" -> tim dung nguoi trong danh
-  /// sach dang den -> hoi xac nhan "Da hien" nhu khi bam nut.
+  /// sach dang den -> man hinh tiep nhan (phieu khai truoc, muc 6.9) ->
+  /// xac nhan "Da hien". Khong tai duoc man hinh tiep nhan thi quay ve hop
+  /// xac nhan cu - khong de loi mang chan viec ghi nhan hien mau.
   Future<void> _scan() async {
     final String? donorId = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const QrScanScreen()),
@@ -418,7 +451,28 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
       return;
     }
 
-    await _act(match, donated: true);
+    ArrivalLookup? lookup;
+    try {
+      lookup = await ref
+          .read(dispatcherHomeRepositoryProvider)
+          .findArrival(match.donorId);
+    } catch (_) {
+      lookup = null;
+    }
+    if (!mounted) return;
+
+    // Chi dung man hinh tiep nhan khi may chu tra DUNG loi goi nay.
+    if (lookup == null || lookup.callId != match.id) {
+      await _act(match, donated: true);
+      return;
+    }
+
+    final bool? ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ArrivalCheckInScreen(arrival: lookup!)),
+    );
+    if (ok != true || !mounted) return;
+
+    await _commit(match, donated: true);
   }
 
   Future<bool> _confirm({
@@ -525,6 +579,43 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
                         'nhận lời ${tf.format(c.respondedAt!.toLocal())}',
                     ].join(' · '),
                     style: AppText.captionSm,
+                  ),
+                  // Muc 6.9: gio den va phieu khai truoc
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      if (c.expectedArrivalAt != null)
+                        Pill(
+                          icon: Icons.schedule,
+                          text: c.etaReportedByDonor
+                              ? 'Báo đến ${tf.format(c.expectedArrivalAt!.toLocal())}'
+                              : 'Dự kiến đến ${tf.format(c.expectedArrivalAt!.toLocal())}',
+                          background: AppColors.surfaceCard,
+                        ),
+                      if (c.preScreeningFlagged)
+                        const Pill(
+                          icon: Icons.warning_amber_rounded,
+                          text: 'Phiếu cần lưu ý',
+                          background: AppColors.primaryTint,
+                          foreground: AppColors.error,
+                        )
+                      else if (c.preScreeningSubmitted)
+                        const Pill(
+                          icon: Icons.assignment_turned_in_outlined,
+                          text: 'Đã khai phiếu',
+                          background: AppColors.successPale,
+                          foreground: AppColors.successDeep,
+                        )
+                      else
+                        const Pill(
+                          icon: Icons.assignment_outlined,
+                          text: 'Chưa khai phiếu',
+                          background: AppColors.surfaceCard,
+                          foreground: AppColors.mute,
+                        ),
+                    ],
                   ),
                   const SizedBox(height: AppSpacing.md),
                   Row(
@@ -747,6 +838,7 @@ class _CallCard extends StatelessWidget {
       'NoShow' => (AppColors.secondaryBg, AppColors.body),
       'Declined' => (AppColors.secondaryBg, AppColors.body),
       'Expired' => (AppColors.secondaryBg, AppColors.ash),
+      'CancelledByDonor' => (AppColors.primaryTint, AppColors.error),
       _ => (AppColors.canvas, AppColors.mute),
     };
 
@@ -779,6 +871,15 @@ class _CallCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text('${call.displayName} · ${call.contactPhone}',
                 style: AppText.captionSm),
+          ],
+
+          if (call.cancelReasonText != null &&
+              call.cancelReasonText!.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Lý do hủy: ${call.cancelReasonText}',
+              style: AppText.captionMd.copyWith(color: AppColors.error),
+            ),
           ],
 
           if (call.reason != null && call.reason!.isNotEmpty) ...[

@@ -26,6 +26,18 @@ public sealed class RequestDetailDto
     public int DeclinedCount { get; set; }
     public int ExpiredCount { get; set; }
 
+    /// <summary>Da nhan loi roi tu huy co bao truoc.</summary>
+    public int CancelledCount { get; set; }
+
+    /// <summary>
+    /// Bam Dong y nhung tu khai suc khoe khong dat. Truoc day khong dem
+    /// nen tong "Da gui N loi goi" tren ung dung bi thieu.
+    /// </summary>
+    public int HealthDeferredCount { get; set; }
+
+    /// <summary>Da nhan loi nhung ca da dong truoc khi ai xac nhan (RequestClosed).</summary>
+    public int ClosedOnTheWayCount { get; set; }
+
     public List<CallRoundDto> Rounds { get; set; } = new();
 }
 
@@ -56,8 +68,23 @@ public sealed class CallDto
     public string DisplayName { get; set; } = string.Empty;
     public string BloodGroupText { get; set; } = string.Empty;
 
-    /// <summary>Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow.</summary>
+    /// <summary>Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow / HealthDeferred / CancelledByDonor / RequestClosed.</summary>
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>Ly do nguoi hien tu huy (chu hien thi), chi co khi Status = CancelledByDonor.</summary>
+    public string? CancelReasonText { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+
+    // ---- Muc 6.9 (chi co gia tri khi dang "Da nhan loi") ----
+
+    /// <summary>Gio den du kien: nguoi hien bao, hoac uoc tinh tu luc nhan loi.</summary>
+    public DateTimeOffset? ExpectedArrivalAt { get; set; }
+
+    /// <summary>true = gio do nguoi hien tu bao.</summary>
+    public bool EtaReportedByDonor { get; set; }
+
+    /// <summary>Null = chua khai phieu; "Submitted" = da khai; "Flagged" = co diem can luu y.</summary>
+    public string? PreScreeningStatus { get; set; }
 
     /// <summary>
     /// Ho ten va so dien thoai THAT - chi co khi nguoi nay da nhan loi

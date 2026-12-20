@@ -75,7 +75,7 @@ public sealed class DispatchSolver
         }
 
         double required = opt.Alpha * request.UnitsNeeded;
-        double maxAchievable = eligible.Sum(e => e.Probability);
+        double maxAchievable = eligible.Sum(e => e.ExpectedYield);
 
         // -------------------------------------------------------------
         // Bước 2: kiểm tra khả thi trước khi gọi bộ giải
@@ -113,7 +113,7 @@ public sealed class DispatchSolver
         for (int i = 0; i < n; i++)
         {
             x[i] = model.NewBoolVar($"call_{i}"); //có gọi người i hay ko
-            pScaled[i] = (long)Math.Round(eligible[i].Probability * Scale);
+            pScaled[i] = (long)Math.Round(eligible[i].ExpectedYield * Scale);
             cScaled[i] = (long)Math.Round(eligible[i].Cost * Scale);
         }
 
@@ -189,7 +189,7 @@ public sealed class DispatchSolver
             Selected = selected.OrderBy(s => s.Cost).ToList(),
             NotSelected = notSelected.OrderBy(s => s.Cost).ToList(),
             ExclusionBreakdown = breakdown,
-            ExpectedUnits = selected.Sum(s => s.Probability),
+            ExpectedUnits = selected.Sum(s => s.ExpectedYield),
             RequiredExpectedUnits = required
         };
     }
@@ -244,9 +244,9 @@ public sealed class DispatchSolver
             return Relaxed(first, eligible, "RELAXED_CALL_ALL", first.SolverDurationMs);
 
         double best = eligible
-            .OrderByDescending(e => e.Probability)
+            .OrderByDescending(e => e.ExpectedYield)
             .Take(k)
-            .Sum(e => e.Probability);
+            .Sum(e => e.ExpectedYield);
 
         double target = relaxation * best;
         var relaxedOpt = opt.WithAlpha(target / Math.Max(request.UnitsNeeded, 1));
@@ -258,7 +258,7 @@ public sealed class DispatchSolver
 
         // Hầu như không xảy ra (target < best nên luôn có nghiệm). Phòng hờ:
         // lấy K người có xác suất cao nhất.
-        var topK = eligible.OrderByDescending(e => e.Probability).Take(k).ToList();
+        var topK = eligible.OrderByDescending(e => e.ExpectedYield).Take(k).ToList();
         return Relaxed(first, topK, "RELAXED_TOP_PROBABILITY", duration);
     }
 
@@ -284,7 +284,7 @@ public sealed class DispatchSolver
                 .OrderBy(s => s.Cost)
                 .ToList(),
             ExclusionBreakdown = original.ExclusionBreakdown,
-            ExpectedUnits = selected.Sum(s => s.Probability),
+            ExpectedUnits = selected.Sum(s => s.ExpectedYield),
             RequiredExpectedUnits = original.RequiredExpectedUnits
         };
     }
@@ -304,8 +304,10 @@ public sealed class DispatchSolver
             if (d.BloodGroup != r.BloodGroup || d.RhFactor != r.RhFactor)
                 return ExclusionReason.BloodIncompatible;
         }
-        else if (!BloodCompatibility.CanReceive(r.BloodGroup, r.RhFactor, d.BloodGroup, d.RhFactor))
+        else if (!BloodComponents.CanReceive(r.Component, r.BloodGroup, r.RhFactor, d.BloodGroup, d.RhFactor))
         {
+            // Muc 6.4: quy tac tuong thich tuy che pham (huyet tuong nguoc
+            // voi hong cau). Mau toan phan van dung bang hong cau nhu cu.
             return ExclusionReason.BloodIncompatible;
         }
 
@@ -317,8 +319,10 @@ public sealed class DispatchSolver
         // C2 - giãn cách hiến máu
         if (d.WeeksSinceLastDonation != int.MaxValue)
         {
+            // Muc 6.4: gian cach theo loai da hien lan gan nhat (TT26 Dieu 6).
             int daysSince = d.WeeksSinceLastDonation * 7;
-            if (daysSince < o.MinGapDays) return ExclusionReason.DonationGapNotMet;
+            if (daysSince < BloodComponents.MinGapDays(d.LastDonationComponent, o))
+                return ExclusionReason.DonationGapNotMet;
         }
 
         // C3 - khả năng đến kịp hạn chốt

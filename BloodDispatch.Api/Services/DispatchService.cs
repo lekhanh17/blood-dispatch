@@ -36,9 +36,7 @@ public sealed class DispatchService
     private readonly SolverTuning _tuning;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DispatchService> _logger;
-
-    /// <summary>Toc do di chuyen trung binh trong do thi, km/h.</summary>
-    private const double UrbanSpeedKmh = 22.0;
+    private readonly ITravelTimeProvider _travel;
 
     /// <summary>So phut mot loi goi con hieu luc truoc khi coi nhu khong phan hoi.</summary>
     private const int CallExpiryMinutes = 45;
@@ -67,17 +65,29 @@ public sealed class DispatchService
         DispatchSolver solver,
         SolverTuning tuning,
         IServiceScopeFactory scopeFactory,
-        ILogger<DispatchService> logger)
+        ILogger<DispatchService> logger,
+        ITravelTimeProvider? travel = null)
     {
         _db = db;
         _solver = solver;
         _tuning = tuning;
         _scopeFactory = scopeFactory;
         _logger = logger;
+        // Khong truyen (test cu) = cong thuc duong chim bay nhu truoc muc 6.6.
+        _travel = travel ?? StraightLineTravelTimeProvider.Instance;
     }
 
     // -----------------------------------------------------------------
-    public async Task<DispatchResponseDto> DispatchAsync(Guid requestId, CancellationToken ct = default)
+    public Task<DispatchResponseDto> DispatchAsync(Guid requestId, CancellationToken ct = default)
+        => DispatchCoreAsync(requestId, writeAttempt: 0, ct);
+
+    /// <param name="writeAttempt">
+    /// 0 = lan dau. 1 = lan thu lai sau khi ghi that bai vi trung chi muc
+    /// UX_Calls_Donor_Live (benh vien khac vua goi cung nguoi trong luc bo
+    /// giai dang chay). Chi thu lai mot lan.
+    /// </param>
+    private async Task<DispatchResponseDto> DispatchCoreAsync(
+        Guid requestId, int writeAttempt, CancellationToken ct)
     {
         var now = DateTimeOffset.Now;
 
@@ -123,18 +133,14 @@ public sealed class DispatchService
         // khong goi du nguoi hien: phan da lay van dung duoc, phan thieu
         // chuyen sang dieu phoi lien vien nhu binh thuong.
         // -------------------------------------------------------------
-        var stock = await _db.BloodInventories.FirstOrDefaultAsync(
-            i => i.HospitalId == request.HospitalId
-              && i.BloodGroup == request.BloodGroup
-              && i.RhFactor == request.RhFactor, ct);
-
-        int fromStock = stock is null ? 0 : Math.Min(Math.Max(stock.UnitsAvailable, 0), remaining);
+        // Muc 6.4: chi lay DUNG che pham va nhom, bo lo qua han, lo het han
+        // som lay truoc (FEFO); moi lo lay ra ghi mot dong so cai.
+        int fromStock = await InventoryStore.TakeAsync(
+            _db, request.HospitalId, request.BloodGroup, request.RhFactor, request.Component,
+            remaining, DateOnly.FromDateTime(now.Date), now, request.Id, userId: null, ct);
 
         if (fromStock > 0)
         {
-            stock!.UnitsAvailable -= fromStock;
-            stock.UpdatedAt = now;
-
             request.UnitsFulfilled += fromStock;
             remaining -= fromStock;
 
@@ -148,14 +154,30 @@ public sealed class DispatchService
 
             // Kho bu du phan con thieu: huy cac loi goi cu con dang cho de
             // khong ai den thua. Ghi kho va huy loi goi trong MOT giao dich.
-            await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+            try
             {
+                await using var tx = await _db.Database.BeginTransactionAsync(ct);
                 await _db.SaveChangesAsync(ct);
 
                 if (remaining <= 0)
                     await ExpireOtherPendingAsync(request.Id, Guid.Empty, ct);
 
                 await tx.CommitAsync(ct);
+            }
+            catch (DbUpdateException e) when (IsWriteConflict(e))
+            {
+                // Muc 6.4: UnitsAvailable la concurrency token - lan dieu phoi
+                // khac (hoac dieu phoi vien sua kho) vua lay cung lo. Doc lai
+                // kho va thu mot lan nua; van trung thi bao bam lai.
+                _db.ChangeTracker.Clear();
+                if (writeAttempt == 0)
+                    return await DispatchCoreAsync(requestId, writeAttempt: 1, ct);
+
+                return new DispatchResponseDto
+                {
+                    IsFeasible = false,
+                    Message = "Kho vua thay doi trong luc dieu phoi. Hay bam dieu phoi lai sau it giay."
+                };
             }
 
             _logger.LogInformation(
@@ -202,6 +224,7 @@ public sealed class DispatchService
                 d.HealthEligible,
                 d.DeferredUntil,
                 d.LastDonationDate,
+                d.LastDonationComponent,
                 Meters = d.Location.Distance(hospitalLocation),
                 // Lay nguyen doi tuong Point roi doc X / Y trong bo nho.
                 // Voi kieu geography cua SQL Server: X la KINH do, Y la VI do.
@@ -215,6 +238,31 @@ public sealed class DispatchService
             .Select(c => c.DonorId)
             .ToListAsync(ct);
         var calledSet = alreadyCalled.ToHashSet();
+
+        // Nguoi dang "ban" o ca KHAC (muc 6.1): da nhan loi va dang den
+        // (Accepted, o bat ky yeu cau nao), hoac dang co loi goi cho tra loi
+        // con han o mot yeu cau con mo. Truoc day chi loai nguoi da goi cho
+        // CHINH yeu cau nay, nen hai benh vien co the cung goi mot nguoi.
+        //
+        // Pending da het han / thuoc yeu cau da dong KHONG tinh la ban: neu
+        // duoc chon, loi goi cu do duoc dong ngay truoc khi ghi (BUOC 2).
+        var busySet = (await _db.Calls
+                .Where(c => c.CallRound.BloodRequestId != requestId
+                         && (c.ResponseStatus == CallResponseStatus.Accepted
+                             || (c.ResponseStatus == CallResponseStatus.Pending
+                                 && c.ExpiresAt > now
+                                 && c.CallRound.BloodRequest.Status == RequestStatus.Open)))
+                .Select(c => c.DonorId)
+                .Distinct()
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        // So nguoi PHU HOP nhom mau bi loai vi dang ban - hien cho dieu phoi
+        // vien biet vi sao it ung vien (khong dem nguoi khac nhom: ho von
+        // khong duoc goi cho ca nay).
+        int busyCompatible = donorRows.Count(d =>
+            !calledSet.Contains(d.Id) && busySet.Contains(d.Id)
+            && BloodComponents.CanReceive(request.Component, request.BloodGroup, request.RhFactor, d.BloodGroup, d.RhFactor));
 
         // So loi goi moi nguoi da nhan trong 30 ngay qua - phuc vu rang buoc C5
         var since = now.AddDays(-30);
@@ -244,8 +292,31 @@ public sealed class DispatchService
             d => d.Id,
             d => (Lat: d.Point.Y, Lng: d.Point.X));
 
-        var allCandidates = donorRows
-            .Where(d => !calledSet.Contains(d.Id))
+        var openRows = donorRows
+            .Where(d => !calledSet.Contains(d.Id) && !busySet.Contains(d.Id))
+            .ToList();
+
+        // Muc 6.6: thoi gian di chuyen tu benh vien toi tung ung vien. Chi
+        // hoi duong that cho nguoi CO THE duoc chon (dung nhom / che pham,
+        // dang san sang, du suc khoe) - nguoi chac chan bi loai khong dang
+        // ton mot o trong bang OSRM.
+        var legs = openRows
+            .Select(d => new TravelLeg(
+                    d.Id,
+                    new GeoPoint(d.Point.Y, d.Point.X),
+                    d.Meters,
+                    Route: d.IsAvailable
+                           && d.HealthEligible
+                           && !(d.DeferredUntil is { } u && u > now)
+                           && BloodComponents.CanReceive(request.Component, request.BloodGroup,
+                                  request.RhFactor, d.BloodGroup, d.RhFactor)))
+            .ToList();
+        long travelStart = sw.ElapsedMilliseconds;
+        var travel = await _travel.EstimateAsync(
+            new GeoPoint(hospitalLocation.Y, hospitalLocation.X), legs, now, ct);
+        long travelMs = sw.ElapsedMilliseconds - travelStart;
+
+        var allCandidates = openRows
             .Select(d => new
             {
                 d.Meters,
@@ -256,7 +327,7 @@ public sealed class DispatchService
                     BloodGroup = d.BloodGroup,
                     RhFactor = d.RhFactor,
                     DistanceMeters = d.Meters,
-                    TravelTimeMinutes = EstimateTravelMinutes(d.Meters),
+                    TravelTimeMinutes = travel.Minutes[d.Id],
                     WeeksSinceLastDonation = WeeksSince(d.LastDonationDate, today),
                     RecentCallCount = recentCounts.GetValueOrDefault(d.Id, 0),
                     IsAvailable = d.IsAvailable,
@@ -267,7 +338,12 @@ public sealed class DispatchService
                     Age = CalculateAge(d.DateOfBirth, today),
                     WeightKg = d.WeightKg,
                     Gender = d.Gender,
-                    History = histories.GetValueOrDefault(d.Id)
+                    History = histories.GetValueOrDefault(d.Id),
+                    // Muc 6.9: 1,0 khi chua bat Dispatch:ScreeningPass.
+                    ScreeningPassProbability =
+                        _tuning.ScreeningPassFor(WeeksSince(d.LastDonationDate, today)),
+                    // Muc 6.4: gian cach tinh theo loai da hien lan gan nhat.
+                    LastDonationComponent = d.LastDonationComponent
                 }
             })
             .ToList();
@@ -280,7 +356,8 @@ public sealed class DispatchService
             RhFactor = request.RhFactor,
             UnitsNeeded = remaining,
             Deadline = request.Deadline,
-            Priority = request.Priority
+            Priority = request.Priority,
+            Component = request.Component
         };
 
         // -------------------------------------------------------------
@@ -320,7 +397,7 @@ public sealed class DispatchService
             if (attempt.IsFeasible) break;
         }
 
-        long solveMs = sw.ElapsedMilliseconds - loadMs;
+        long solveMs = sw.ElapsedMilliseconds - loadMs - travelMs;
 
         if (result is null)
             return new DispatchResponseDto
@@ -328,7 +405,10 @@ public sealed class DispatchService
                 IsFeasible = false,
                 EscalationLevel = Ladder[^1].Level,
                 EscalationText = "Da mo rong toi da",
-                Message = stockNote + "Khong co nguoi hien nao trong ban kinh 50 km.",
+                Message = stockNote + (busyCompatible > 0
+                    ? $"Khong con nguoi hien nao trong ban kinh 50 km: {busyCompatible} nguoi phu hop dang co loi goi o ca khac."
+                    : "Khong co nguoi hien nao trong ban kinh 50 km."),
+                ExclusionBreakdown = WithBusy(new List<ExclusionDto>(), busyCompatible),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct)
             };
 
@@ -347,8 +427,8 @@ public sealed class DispatchService
             await _db.SaveChangesAsync(write);
 
             _logger.LogInformation(
-                "Yeu cau {RequestId}: khong kha thi sau {TotalMs} ms (nap du lieu {LoadMs} ms, giai {SolveMs} ms)",
-                requestId, sw.ElapsedMilliseconds, loadMs, solveMs);
+                "Yeu cau {RequestId}: khong kha thi sau {TotalMs} ms (nap du lieu {LoadMs} ms, thoi gian di chuyen {TravelMs} ms, giai {SolveMs} ms)",
+                requestId, sw.ElapsedMilliseconds, loadMs, travelMs, solveMs);
 
             return new DispatchResponseDto
             {
@@ -361,8 +441,11 @@ public sealed class DispatchService
                 EligibleCount = result.EligibleCount,
                 ExpectedUnits = result.ExpectedUnits,
                 RequiredExpectedUnits = result.RequiredExpectedUnits,
-                ExclusionBreakdown = BuildBreakdown(result.ExclusionBreakdown),
+                ExclusionBreakdown = WithBusy(BuildBreakdown(result.ExclusionBreakdown), busyCompatible),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct),
+                // Khong ai duoc chon: noi nguon thoi gian cua nhung nguoi da xet.
+                TravelTimeSource = travel.SourceFor(legs.Where(l => l.Route).Select(l => l.Id)),
+                RushHourFactor = travel.RushFactor,
                 Message = stockNote + "Khong du nguoi hien dap ung duoc yeu cau nay. "
                         + "Can chuyen sang dieu phoi lien vien."
             };
@@ -418,8 +501,30 @@ public sealed class DispatchService
                 _solver.EstimatorName, _tuning)
         };
 
-        await using (var tx = await _db.Database.BeginTransactionAsync(write))
+        try
         {
+            await using var tx = await _db.Database.BeginTransactionAsync(write);
+
+            // Nguoi sap goi co the con mot loi goi Pending da het han (hoac
+            // cua yeu cau da dong) ma tac vu nen chua kip quet - no van mang
+            // ResponseStatus = 1 nen chi muc UX_Calls_Donor_Live se chan loi
+            // goi moi. Dong cac loi goi cu do truoc, trong CUNG giao dich, va
+            // luu rieng mot lan de cau UPDATE chay truoc cau INSERT.
+            var selectedDonorIds = calls.Select(c => c.DonorId).ToList();
+            var stalePending = await _db.Calls
+                .Where(c => selectedDonorIds.Contains(c.DonorId)
+                         && c.ResponseStatus == CallResponseStatus.Pending
+                         && (c.ExpiresAt <= now
+                             || c.CallRound.BloodRequest.Status != RequestStatus.Open))
+                .ToListAsync(write);
+
+            if (stalePending.Count > 0)
+            {
+                foreach (var old in stalePending)
+                    old.ResponseStatus = CallResponseStatus.Expired;
+                await _db.SaveChangesAsync(write);
+            }
+
             _db.CallRounds.Add(callRound);
             _db.Calls.AddRange(calls);
             _db.DecisionLogs.Add(decisionLog);
@@ -429,11 +534,38 @@ public sealed class DispatchService
             await _db.SaveChangesAsync(write);
             await tx.CommitAsync(write);
         }
+        catch (DbUpdateException e) when (IsWriteConflict(e))
+        {
+            // Giao dich da quay lui (tx bi huy khi thoat khoi khoi try).
+            // Nguyen nhan thuong gap: benh vien khac vua goi mot trong nhung
+            // nguoi nay (trung chi muc UX_Calls_Donor_Live), hoac nguoi hien
+            // vua tra loi loi goi cu dung luc dong no (concurrency token).
+            // Bo cac doi tuong dang theo doi roi giai lai tu dau MOT lan: lan
+            // nay tap "dang ban" da thay loi goi cua benh vien kia.
+            _db.ChangeTracker.Clear();
+
+            if (writeAttempt == 0)
+            {
+                _logger.LogWarning(e,
+                    "Yeu cau {RequestId}: ghi dot goi that bai do xung dot, giai lai mot lan", requestId);
+                return await DispatchCoreAsync(requestId, writeAttempt: 1, ct);
+            }
+
+            _logger.LogError(e, "Yeu cau {RequestId}: ghi dot goi that bai lan thu hai", requestId);
+            return new DispatchResponseDto
+            {
+                IsFeasible = false,
+                EscalationLevel = usedLevel,
+                EscalationText = usedText,
+                Message = "Mot so nguoi hien vua duoc benh vien khac goi cung luc. "
+                        + "Hay bam dieu phoi lai sau it giay."
+            };
+        }
 
         _logger.LogInformation(
-            "Yeu cau {RequestId}: dieu phoi xong sau {TotalMs} ms (nap du lieu {LoadMs} ms, giai {SolveMs} ms, ghi CSDL {SaveMs} ms), goi {Count} nguoi",
-            requestId, sw.ElapsedMilliseconds, loadMs, solveMs,
-            sw.ElapsedMilliseconds - loadMs - solveMs, calls.Count);
+            "Yeu cau {RequestId}: dieu phoi xong sau {TotalMs} ms (nap du lieu {LoadMs} ms, thoi gian di chuyen {TravelMs} ms, giai {SolveMs} ms, ghi CSDL {SaveMs} ms), goi {Count} nguoi",
+            requestId, sw.ElapsedMilliseconds, loadMs, travelMs, solveMs,
+            sw.ElapsedMilliseconds - loadMs - travelMs - solveMs, calls.Count);
 
         // -------------------------------------------------------------
         // BUOC 3 - day thong bao. Nam NGOAI giao dich: thong bao that bai
@@ -467,6 +599,8 @@ public sealed class DispatchService
             ExpectedUnits = Math.Round(result.ExpectedUnits, 2),
             RequiredExpectedUnits = Math.Round(result.RequiredExpectedUnits, 2),
             TotalCost = Math.Round(result.TotalCost, 2),
+            TravelTimeSource = travel.SourceFor(result.Selected.Select(x => x.Donor.DonorId)),
+            RushHourFactor = travel.RushFactor,
             Message = fromStock > 0
                 ? stockNote + $"Goi nguoi hien cho {remaining} don vi con thieu."
                 : null,
@@ -499,7 +633,41 @@ public sealed class DispatchService
     {
         if (callIds.Count == 0) return;
 
-        _ = Task.Run(async () =>
+        RunInBackground(requestId, async (db, notifier, request) =>
+        {
+            var calls = await db.Calls
+                .Where(c => callIds.Contains(c.Id))
+                .ToListAsync();
+
+            var sw = Stopwatch.StartNew();
+            await notifier.SendCallsAsync(request, calls, CancellationToken.None);
+
+            _logger.LogInformation(
+                "Yeu cau {RequestId}: gui thong bao cho {Count} loi goi mat {Ms} ms",
+                requestId, calls.Count, sw.ElapsedMilliseconds);
+        });
+    }
+
+    /// <summary>
+    /// Bao dieu phoi vien cua benh vien (vd. nguoi hien vua huy), chay nen
+    /// cung cach voi QueueNotifications: Firebase cham hay loi khong lam
+    /// cham / hong thao tac cua nguoi dung, va ung dung bo cuoc giua chung
+    /// cung khong huy viec bao.
+    /// </summary>
+    private void QueueDispatcherNotice(Guid requestId, string title, string body)
+        => RunInBackground(requestId, (_, notifier, request) =>
+            notifier.NotifyDispatchersAsync(request, title, body, CancellationToken.None));
+
+    /// <summary>
+    /// Viec nen dang chay cua dich vu nay (moi request mot DispatchService).
+    /// Luong that khong cho; kiem thu cho de kiem tra "da gui gi".
+    /// </summary>
+    public Task BackgroundWork { get; private set; } = Task.CompletedTask;
+
+    private void RunInBackground(
+        Guid requestId, Func<AppDbContext, INotificationSender, BloodRequest, Task> work)
+    {
+        var job = Task.Run(async () =>
         {
             try
             {
@@ -511,22 +679,15 @@ public sealed class DispatchService
                     .Include(r => r.Hospital)
                     .FirstAsync(r => r.Id == requestId);
 
-                var calls = await db.Calls
-                    .Where(c => callIds.Contains(c.Id))
-                    .ToListAsync();
-
-                var sw = Stopwatch.StartNew();
-                await notifier.SendCallsAsync(request, calls, CancellationToken.None);
-
-                _logger.LogInformation(
-                    "Yeu cau {RequestId}: gui thong bao cho {Count} loi goi mat {Ms} ms",
-                    requestId, calls.Count, sw.ElapsedMilliseconds);
+                await work(db, notifier, request);
             }
             catch (Exception e)
             {
                 _logger.LogError(e, "Khong gui duoc thong bao nen cho yeu cau {RequestId}", requestId);
             }
         });
+
+        BackgroundWork = BackgroundWork.IsCompleted ? job : Task.WhenAll(BackgroundWork, job);
     }
 
     // -----------------------------------------------------------------
@@ -563,7 +724,7 @@ public sealed class DispatchService
         if (call.ExpiresAt < now)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             throw new InvalidOperationException("Loi goi nay da het han.");
         }
 
@@ -574,7 +735,7 @@ public sealed class DispatchService
         if (request.Status != RequestStatus.Open)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             throw new InvalidOperationException(
                 "Yeu cau nay da du mau hoac da dong. Cam on ban!");
         }
@@ -583,7 +744,7 @@ public sealed class DispatchService
         {
             call.ResponseStatus = CallResponseStatus.Declined;
             call.RespondedAt = now;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             return await GetRequestAsync(request.Id, ct);
         }
 
@@ -609,7 +770,7 @@ public sealed class DispatchService
                 donor.IsAvailable = false;
             donor.UpdatedAt = now;
 
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
 
             _logger.LogInformation(
                 "Loi goi {CallId}: nguoi hien tu khai suc khoe khong dat, tam hoan {Days} ngay",
@@ -627,7 +788,7 @@ public sealed class DispatchService
         if (covered >= request.UnitsNeeded)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
             throw new InvalidOperationException(
                 "Da co du nguoi nhan loi cho ca nay. Cam on ban!");
         }
@@ -642,7 +803,7 @@ public sealed class DispatchService
         // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
 
             if (nowCovered)
                 await ExpireOtherPendingAsync(request.Id, call.Id, ct);
@@ -673,12 +834,15 @@ public sealed class DispatchService
             HospitalId = request.HospitalId,
             BloodRequestId = request.Id,
             DonatedAt = now,
-            VolumeMl = 350
+            VolumeMl = 350,
+            Component = request.Component
         });
 
         // Bat dau tinh khoang cach 84 ngay tu hom nay
         var donor = await _db.Donors.FirstAsync(d => d.Id == call.DonorId, ct);
         donor.LastDonationDate = DateOnly.FromDateTime(now.Date);
+        // Muc 6.4: lan sau tinh gian cach theo che pham vua hien (TT26 Dieu 6).
+        donor.LastDonationComponent = request.Component;
         donor.UpdatedAt = now;
 
         bool justFulfilled = false;
@@ -691,7 +855,7 @@ public sealed class DispatchService
 
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            await _db.SaveChangesAsync(ct);
+            await SaveCallStatusAsync(ct);
 
             // Du mau that su: khong ai can den nua
             if (justFulfilled)
@@ -714,7 +878,76 @@ public sealed class DispatchService
         var (call, request) = await LoadAcceptedCallAsync(requestId, callId, ct);
 
         call.ResponseStatus = CallResponseStatus.NoShow;
-        await _db.SaveChangesAsync(ct);
+        await SaveCallStatusAsync(ct);
+
+        return await GetRequestAsync(request.Id, ct);
+    }
+
+    // -----------------------------------------------------------------
+    // Nguoi hien da nhan loi nhung bao truoc la khong den duoc nua.
+    //
+    // Khac "Khong den" (NoShow) do dieu phoi vien danh dau sau khi het
+    // gio: o day nguoi hien chu dong bao, nen dieu phoi vien biet ngay va
+    // goi nguoi thay som. CountOnTheWayAsync chi dem Accepted, nen chuyen
+    // sang CancelledByDonor la so don vi con thieu tu tang tro lai, bam
+    // "Goi dot tiep theo" la thuat toan goi bu.
+    //
+    // Nguoi nay KHONG duoc goi lai cho chinh yeu cau nay (DispatchAsync da
+    // loai moi nguoi tung duoc goi cho yeu cau), tranh vua huy xong lai
+    // nhan dung loi goi do.
+    // -----------------------------------------------------------------
+    public async Task<BloodRequestDto> CancelByDonorAsync(
+        Guid callId, Guid callerDonorId, string reasonCode, CancellationToken ct = default)
+    {
+        if (!CallCancelReasons.IsValid(reasonCode))
+            throw new ArgumentException("Ly do huy khong hop le.", nameof(reasonCode));
+
+        var now = DateTimeOffset.Now;
+
+        var call = await _db.Calls
+            .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest).ThenInclude(b => b.Hospital)
+            .FirstOrDefaultAsync(c => c.Id == callId, ct)
+            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
+        // Chong IDOR giong RespondAsync: loi goi cua nguoi khac thi tra ve
+        // "khong tim thay", khong de lo ma nao ton tai.
+        if (call.DonorId != callerDonorId)
+            throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+
+        // Chi huy duoc khi DANG tren duong den. Da hien roi (Donated) thi
+        // huy se lam sai so don vi; chua nhan loi (Pending) thi dung nut
+        // Tu choi; da bi danh dau Khong den thi khong con gi de huy.
+        if (call.ResponseStatus != CallResponseStatus.Accepted)
+            throw new InvalidOperationException(
+                "Chi huy duoc loi goi ban da nhan va dang tren duong den.");
+
+        call.ResponseStatus = CallResponseStatus.CancelledByDonor;
+        call.CancelledAt = now;
+        call.CancelReason = CallCancelReasons.Normalize(reasonCode);
+        await SaveCallStatusAsync(ct);
+
+        var request = call.CallRound.BloodRequest;
+
+        _logger.LogInformation(
+            "Loi goi {CallId}: nguoi hien tu huy, ly do {Reason}", callId, call.CancelReason);
+
+        // Bao dieu phoi vien cua benh vien. Nam SAU khi ghi: thong bao loi
+        // khong duoc lam mat viec huy da ghi (cung nguyen tac voi BUOC 3).
+        // Yeu cau da dong (du mau / qua han) thi khong can goi bu, khong bao.
+        if (request.Status == RequestStatus.Open)
+        {
+            int onTheWay = await CountOnTheWayAsync(request.Id, ct);
+            int stillNeeded = Math.Max(0, request.UnitsNeeded - request.UnitsFulfilled - onTheWay);
+
+            QueueDispatcherNotice(
+                request.Id,
+                title: $"Người hiến đã hủy – {FormatGroup(request.BloodGroup, request.RhFactor)}",
+                body: $"{MaskName(call.DonorId)} không đến được: "
+                    + $"{CallCancelReasons.Describe(call.CancelReason)}. "
+                    + (stillNeeded > 0
+                        ? $"Còn thiếu {stillNeeded} đơn vị, chạm để gọi đợt tiếp theo."
+                        : "Số người đang đến vẫn đủ."));
+        }
 
         return await GetRequestAsync(request.Id, ct);
     }
@@ -739,6 +972,28 @@ public sealed class DispatchService
                 "Chi xac nhan duoc loi goi dang o trang thai Da nhan loi.");
 
         return (call, call.CallRound.BloodRequest);
+    }
+
+    /// <summary>
+    /// Luu thay doi trang thai loi goi. Cot ResponseStatus la concurrency
+    /// token (AppDbContext): neu giua luc doc va luc ghi da co thao tac khac
+    /// doi trang thai (vd. nguoi hien bam huy dung luc dieu phoi vien quet
+    /// QR xac nhan Da hien), cau UPDATE khong khop dong nao va EF nem
+    /// DbUpdateConcurrencyException. Doi thanh InvalidOperationException de
+    /// controller tra 409 kem loi nhan ro rang, thay vi 500 hoac am tham ghi
+    /// de len ket qua cua nguoi kia.
+    /// </summary>
+    private async Task SaveCallStatusAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException(
+                "Trang thai loi goi vua duoc cap nhat o noi khac. Hay tai lai roi thu lai.");
+        }
     }
 
     /// <summary>So nguoi da nhan loi va dang tren duong den.</summary>
@@ -774,6 +1029,8 @@ public sealed class DispatchService
             Id = r.Id,
             HospitalName = r.Hospital.Name,
             BloodGroupText = FormatGroup(r.BloodGroup, r.RhFactor),
+            Component = r.Component,
+            ComponentText = ComponentInfo.Text(r.Component),
             UnitsNeeded = r.UnitsNeeded,
             UnitsFulfilled = r.UnitsFulfilled,
             Deadline = r.Deadline,
@@ -797,7 +1054,9 @@ public sealed class DispatchService
     /// <summary>
     /// Lich su phan hoi cua moi nguoi hien trong 365 ngay qua, cung dinh
     /// nghia voi luc huan luyen tren du lieu mo phong:
-    ///   - Dong y   : Accepted, Donated, NoShow (nguoi do da noi "co")
+    ///   - Dong y   : Accepted, Donated, NoShow, CancelledByDonor, RequestClosed
+    ///                (nguoi do da noi "co"; huy hay ca dong sau do khong doi
+    ///                viec da nhan loi)
     ///   - Tu choi  : Declined
     ///   - Im lang  : Expired
     /// Loi goi con Pending chi tinh vao tong so loi goi, chua co ket qua.
@@ -817,7 +1076,9 @@ public sealed class DispatchService
             .ToListAsync(ct);
 
         static bool IsAccept(CallResponseStatus s) =>
-            s is CallResponseStatus.Accepted or CallResponseStatus.Donated or CallResponseStatus.NoShow;
+            s is CallResponseStatus.Accepted or CallResponseStatus.Donated
+              or CallResponseStatus.NoShow or CallResponseStatus.CancelledByDonor
+              or CallResponseStatus.RequestClosed;
 
         var result = new Dictionary<Guid, DonorHistory>();
 
@@ -855,20 +1116,34 @@ public sealed class DispatchService
     {
         var here = request.Hospital.Location;
 
-        return await _db.BloodInventories
-            .Include(i => i.Hospital)
+        var today = DateOnly.FromDateTime(DateTimeOffset.Now.Date);
+
+        // Muc 6.4: dung che pham, bo lo qua han, cong cac lo cua mot benh vien.
+        var lots = await _db.BloodInventories
             .Where(i => i.HospitalId != request.HospitalId
                      && i.BloodGroup == request.BloodGroup
                      && i.RhFactor == request.RhFactor
-                     && i.UnitsAvailable > 0)
-            .OrderByDescending(i => i.UnitsAvailable)
-            .Select(i => new InventoryHintDto
+                     && i.Component == request.Component)
+            .Usable(today)
+            .Select(i => new
             {
-                HospitalName = i.Hospital.Name,
-                UnitsAvailable = i.UnitsAvailable,
-                DistanceKm = Math.Round(i.Hospital.Location.Distance(here) / 1000.0, 1)
+                i.HospitalId,
+                i.Hospital.Name,
+                i.UnitsAvailable,
+                Meters = i.Hospital.Location.Distance(here)
             })
             .ToListAsync(ct);
+
+        return lots
+            .GroupBy(l => l.HospitalId)
+            .Select(g => new InventoryHintDto
+            {
+                HospitalName = g.First().Name,
+                UnitsAvailable = g.Sum(l => l.UnitsAvailable),
+                DistanceKm = Math.Round(g.First().Meters / 1000.0, 1)
+            })
+            .OrderByDescending(h => h.UnitsAvailable)
+            .ToList();
     }
 
     private static List<ExclusionDto> BuildBreakdown(
@@ -883,6 +1158,31 @@ public sealed class DispatchService
                 Count = kv.Value
             })
             .ToList();
+
+    /// <summary>
+    /// Loi ghi do tranh chap voi thao tac khac (dang thu lai duoc), khac voi
+    /// loi du lieu that (khoa ngoai, cot qua dai...) - loi that phai noi ra,
+    /// khong duoc che bang thong bao "bam lai".
+    ///   - 2601 / 2627: trung chi muc duy nhat (UX_Calls_Donor_Live)
+    ///   - DbUpdateConcurrencyException: ResponseStatus vua bi doi o noi khac
+    /// </summary>
+    private static bool IsWriteConflict(DbUpdateException e) => DbWriteConflicts.IsWriteConflict(e);
+
+    /// <summary>Them dong "dang co loi goi khac" vao bang ly do loai (muc 6.1).</summary>
+    private static List<ExclusionDto> WithBusy(List<ExclusionDto> breakdown, int busyCount)
+    {
+        if (busyCount > 0)
+            breakdown.Add(new ExclusionDto
+            {
+                Reason = BusyReason,
+                ReasonText = "Dang co loi goi o ca khac (dang den hoac cho tra loi)",
+                Count = busyCount
+            });
+        return breakdown;
+    }
+
+    /// <summary>Ma ly do loai nguoi dang ban o ca khac (khong thuoc ExclusionReason cua bo giai).</summary>
+    public const string BusyReason = "DonorBusy";
 
     private static string DescribeReason(ExclusionReason r) => r switch
     {
@@ -944,9 +1244,6 @@ public sealed class DispatchService
 
         return JsonSerializer.Serialize(payload);
     }
-
-    private static int EstimateTravelMinutes(double meters)
-        => (int)Math.Ceiling(meters / 1000.0 / UrbanSpeedKmh * 60);
 
     private static int WeeksSince(DateOnly? last, DateOnly today)
         => last is { } d ? (today.DayNumber - d.DayNumber) / 7 : int.MaxValue;

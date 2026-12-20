@@ -10,6 +10,8 @@
 // ("A", "Positive", "Urgent") chu khong phai so.
 // =====================================================================
 
+import 'blood_component.dart';
+
 class AuthResult {
   final String userId;
   final String? donorId;
@@ -54,6 +56,11 @@ class BloodRequestModel {
   final String id;
   final String hospitalName;
   final String bloodGroupText;
+
+  /// Ma che pham (muc 6.4) - xem BloodComponents.
+  final String component;
+  final String componentText;
+
   final int unitsNeeded;
   final int unitsFulfilled;
   final DateTime deadline;
@@ -68,6 +75,8 @@ class BloodRequestModel {
     required this.id,
     required this.hospitalName,
     required this.bloodGroupText,
+    this.component = BloodComponents.wholeBlood,
+    this.componentText = '',
     required this.unitsNeeded,
     required this.unitsFulfilled,
     required this.deadline,
@@ -80,12 +89,20 @@ class BloodRequestModel {
   });
 
   int get unitsRemaining => unitsNeeded - unitsFulfilled;
+
+  bool get isWholeBlood => component == BloodComponents.wholeBlood;
+
+  /// Nhan che pham: uu tien chu cua may chu.
+  String get componentLabel =>
+      componentText.isNotEmpty ? componentText : BloodComponents.label(component);
   double get progress => unitsNeeded == 0 ? 0 : unitsFulfilled / unitsNeeded;
 
   factory BloodRequestModel.fromJson(Map<String, dynamic> j) => BloodRequestModel(
         id: j['id'] as String,
         hospitalName: (j['hospitalName'] ?? '') as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        component: BloodComponents.parse(j['component']),
+        componentText: (j['componentText'] ?? '') as String,
         unitsNeeded: (j['unitsNeeded'] ?? 0) as int,
         unitsFulfilled: (j['unitsFulfilled'] ?? 0) as int,
         deadline: DateTime.parse(j['deadline'] as String),
@@ -203,6 +220,13 @@ class DispatchResult {
   final List<InventoryHint> inventoryHints;
   final String? message;
 
+  /// Muc 6.6: 'StraightLine' | 'Road' | 'Mixed' - thoi gian di chuyen cua
+  /// nhung nguoi duoc chon lay tu dau.
+  final String travelTimeSource;
+
+  /// He so gio cao diem da nhan vao thoi gian di chuyen (1 = khong).
+  final double rushHourFactor;
+
   const DispatchResult({
     required this.servedFromInventory,
     required this.isFeasible,
@@ -223,6 +247,8 @@ class DispatchResult {
     required this.exclusionBreakdown,
     required this.inventoryHints,
     required this.message,
+    this.travelTimeSource = TravelTimeSource.straightLine,
+    this.rushHourFactor = 1,
   });
 
   factory DispatchResult.fromJson(Map<String, dynamic> j) => DispatchResult(
@@ -252,5 +278,32 @@ class DispatchResult {
             .map((e) => InventoryHint.fromJson(e as Map<String, dynamic>))
             .toList(),
         message: j['message'] as String?,
+        travelTimeSource:
+            (j['travelTimeSource'] ?? TravelTimeSource.straightLine) as String,
+        rushHourFactor: (j['rushHourFactor'] as num?)?.toDouble() ?? 1,
       );
+}
+
+/// Gia tri cua DispatchResult.travelTimeSource (trung chuoi may chu).
+class TravelTimeSource {
+  TravelTimeSource._();
+
+  static const String straightLine = 'StraightLine';
+  static const String road = 'Road';
+  static const String mixed = 'Mixed';
+}
+
+/// Mot dong cho dieu phoi vien biet so phut di chuyen tin duoc toi dau.
+String travelSourceLabel(DispatchResult r) {
+  final String base = switch (r.travelTimeSource) {
+    TravelTimeSource.road => 'Thời gian di chuyển tính theo đường thật (bản đồ OSRM).',
+    TravelTimeSource.mixed =>
+      'Thời gian di chuyển theo đường thật; vài người ước tính theo đường chim bay.',
+    _ => 'Thời gian di chuyển ước tính theo đường chim bay.',
+  };
+  if (r.rushHourFactor <= 1) return base;
+  final String f = r.rushHourFactor == r.rushHourFactor.roundToDouble()
+      ? r.rushHourFactor.toStringAsFixed(0)
+      : r.rushHourFactor.toStringAsFixed(1).replaceAll('.', ',');
+  return '$base Đã tính giờ cao điểm (×$f).';
 }

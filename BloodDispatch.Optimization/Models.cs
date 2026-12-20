@@ -44,6 +44,23 @@ public sealed class DonorCandidate
     /// de null thi coi nhu nguoi moi, va cong thuc heuristic khong dung toi.
     /// </summary>
     public DonorHistory? History { get; init; }
+
+    /// <summary>
+    /// q_i - xac suat nguoi nay DAT kham sang loc tai cho khi da den (muc
+    /// 6.9). Nguoi nhan loi chua chac hien duoc: ca Cho Ray 6 nguoi den chi
+    /// 3 nguoi dat. Rang buoc C6 dung p_i * q_i thay cho p_i.
+    ///
+    /// Mac dinh 1,0 = khong tinh (hanh vi cu). Bo mo phong de nguyen 1,0 nen
+    /// ket qua mo phong da bao cao khong doi. API chi dat gia tri khac khi
+    /// bat Dispatch:ScreeningPass:Enabled.
+    /// </summary>
+    public double ScreeningPassProbability { get; init; } = 1.0;
+
+    /// <summary>
+    /// Che pham da hien lan gan nhat (muc 6.4) - quyet dinh gian cach toi
+    /// thieu (TT26 Dieu 6 khoan 4). Null = khong ro, tinh nhu mau toan phan.
+    /// </summary>
+    public BloodComponent? LastDonationComponent { get; init; }
 }
 
 /// <summary>Mot yeu cau mau can dieu phoi.</summary>
@@ -56,13 +73,20 @@ public sealed class BloodRequestInput
     public required int UnitsNeeded { get; init; }
     public required DateTimeOffset Deadline { get; init; }
     public required RequestPriority Priority { get; init; }
+
+    /// <summary>Che pham can (muc 6.4). Mac dinh mau toan phan: hanh vi cu.</summary>
+    public BloodComponent Component { get; init; } = BloodComponent.WholeBlood;
 }
 
 /// <summary>Tham so cua bai toan toi uu.</summary>
 public sealed class SolverOptions
 {
     // --- Rang buoc cung ---
+    /// <summary>Gian cach sau lan hien mau toan phan / hong cau (TT26 Dieu 6 khoan 1: 12 tuan).</summary>
     public int MinGapDays { get; init; } = 84;
+
+    /// <summary>Gian cach sau lan gan tach tieu cau / huyet tuong (TT26 Dieu 6 khoan 2: 02 tuan).</summary>
+    public int MinApheresisGapDays { get; init; } = 14;
     public int MinAge { get; init; } = 18;
     public int MaxAge { get; init; } = 60;
 
@@ -150,6 +174,7 @@ public sealed class SolverOptions
         IReadOnlySet<Guid>? pinned = null) => new()
         {
             MinGapDays = MinGapDays,
+            MinApheresisGapDays = MinApheresisGapDays,
             MinAge = MinAge,
             MaxAge = MaxAge,
             MinWeightKg = MinWeightKg,
@@ -206,6 +231,13 @@ public sealed class ScoredCandidate
     public required double DistanceTerm { get; init; }
     public required double AvailabilityTerm { get; init; }
 
+    /// <summary>
+    /// So don vi ky vong thu duoc tu nguoi nay: p_i * q_i (nhan loi VA dat
+    /// kham). Voi q_i = 1 dung bang Probability - nhan voi 1,0 khong lam
+    /// sai so dau phay dong, nen ket qua cu giu nguyen tung bit.
+    /// </summary>
+    public double ExpectedYield => Probability * Donor.ScreeningPassProbability;
+
     /// <summary>Ly do lua chon, hien thi tren man hinh De xuat goi.</summary>
     public string Explain()
     {
@@ -221,6 +253,10 @@ public sealed class ScoredCandidate
             parts.Add($"{Donor.WeeksSinceLastDonation} tuan tu lan hien truoc");
 
         parts.Add($"xac suat phan hoi {Probability:P0}");
+
+        // Chi hien khi bat q_i: tat thi chuoi giai thich giu nguyen nhu cu.
+        if (Donor.ScreeningPassProbability < 1.0)
+            parts.Add($"kha nang dat kham {Donor.ScreeningPassProbability:P0}");
 
         if (Donor.RecentCallCount > 0)
             parts.Add($"da goi {Donor.RecentCallCount} lan trong 30 ngay");

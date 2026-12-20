@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using BloodDispatch.Api.Dtos;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Domain.Enums;
 using BloodDispatch.Infrastructure.Data;
@@ -12,17 +13,23 @@ namespace BloodDispatch.Api.Controllers;
 // =====================================================================
 // KHO MAU CUA BENH VIEN
 //
-// Dieu phoi vien xem va nhap so don vi ton kho cua benh vien minh.
-// DispatchService doc so nay o BUOC 0: lay mau tu kho truoc, chi goi
-// nguoi hien cho phan con thieu.
+// Dieu phoi vien xem va nhap kho cua benh vien minh. DispatchService doc
+// kho o BUOC 0: lay mau tu kho truoc, chi goi nguoi hien cho phan con thieu.
+//
+// Muc 6.4 - kho theo CHE PHAM va LO:
+//   GET  api/inventory                     tong quan theo che pham, nhom, lo
+//   POST api/inventory/lots                nhap lo moi (cung han -> cong don)
+//   PUT  api/inventory/lots/{id}           sua so don vi mot lo (kiem ke / da phat / huy)
+//   POST api/inventory/discard-expired     huy moi lo da qua han
+// Moi thay doi ghi mot dong so cai (InventoryMovement).
 //
 // Phan quyen giong RequestsController:
 //   - Dispatcher: chi xem / sua kho benh vien minh truc thuoc
 //   - Admin     : xem / sua kho bat ky, phai chi ro hospitalId
 //
-// Chong ghi de: moi dong gui kem ExpectedUnits (so luc mo man hinh).
-// Neu he thong vua lay mau tu kho trong luc dang sua thi tu choi luu,
-// bat dieu phoi vien tai lai - tranh "hoi sinh" mau da cap cho benh nhan.
+// Chong ghi de: sua lo gui kem ExpectedUnits (so luc mo man hinh), va cot
+// UnitsAvailable la concurrency token. He thong vua lay mau trong luc dang
+// sua -> 409, bat tai lai - tranh "hoi sinh" mau da cap cho benh nhan.
 // =====================================================================
 
 [ApiController]
@@ -48,8 +55,10 @@ public sealed class InventoryController : ControllerBase
         _logger = logger;
     }
 
+    private static DateOnly Today(DateTimeOffset now) => DateOnly.FromDateTime(now.Date);
+
     // -----------------------------------------------------------------
-    /// <summary>Ton kho 8 nhom mau cua benh vien.</summary>
+    /// <summary>Kho theo che pham, nhom mau va lo.</summary>
     [HttpGet]
     public async Task<ActionResult<InventoryDto>> Get(
         [FromQuery] Guid? hospitalId, CancellationToken ct)
@@ -63,12 +72,125 @@ public sealed class InventoryController : ControllerBase
 
     // -----------------------------------------------------------------
     /// <summary>
-    /// Cap nhat so don vi ton kho. Chi can gui nhung nhom co thay doi.
-    /// Tra ve ton kho moi day du 8 nhom.
+    /// Nhap mot lo. Khong go han dung thi dung han goi y theo che pham.
+    /// Lo cung nhom / che pham / han dung da co thi cong don.
     /// </summary>
-    [HttpPut]
-    public async Task<ActionResult<InventoryDto>> Update(
-        [FromBody] UpdateInventoryDto dto, CancellationToken ct)
+    [HttpPost("lots")]
+    public async Task<ActionResult<InventoryDto>> AddLot(
+        [FromBody] AddLotDto dto, CancellationToken ct)
+    {
+        var scope = ResolveHospital(dto.HospitalId);
+        if (scope.Error is not null) return scope.Error;
+        Guid hid = scope.HospitalId;
+
+        if (!Enum.IsDefined(dto.BloodGroup) || !Enum.IsDefined(dto.RhFactor))
+            return BadRequest(new { message = "Nhom mau khong hop le." });
+        if (!Enum.IsDefined(dto.Component))
+            return BadRequest(new { message = "Che pham khong hop le." });
+        if (dto.Units is < 1 or > 500)
+            return BadRequest(new { message = "So don vi moi lan nhap phai tu 1 den 500." });
+
+        var now = DateTimeOffset.Now;
+        var today = Today(now);
+        var expiry = dto.ExpiryDate ?? ComponentInfo.DefaultExpiry(dto.Component, today);
+
+        // Han trong qua khu: nhap nham, hoac tui da het han khong duoc nhap kho.
+        if (expiry < today)
+            return BadRequest(new { message = "Han dung da qua. Khong nhap tui mau het han vao kho." });
+
+        // Han xa hon thoi gian bao quan toi da cua che pham: gan nhu chac
+        // chan go nham nam / thang.
+        if (expiry > ComponentInfo.DefaultExpiry(dto.Component, today))
+            return BadRequest(new
+            {
+                message = $"Han dung vuot qua thoi gian bao quan toi da cua che pham "
+                        + $"({ComponentInfo.ShelfLifeDays(dto.Component)} ngay). Kiem tra lai ngay tren nhan."
+            });
+
+        if (!await _db.Hospitals.AnyAsync(h => h.Id == hid, ct))
+            return HospitalNotFound();
+
+        var lot = await _db.BloodInventories.FirstOrDefaultAsync(i =>
+            i.HospitalId == hid && i.BloodGroup == dto.BloodGroup && i.RhFactor == dto.RhFactor
+            && i.Component == dto.Component && i.ExpiryDate == expiry, ct);
+
+        if (lot is null)
+        {
+            lot = new BloodInventory
+            {
+                Id = Guid.NewGuid(),
+                HospitalId = hid,
+                BloodGroup = dto.BloodGroup,
+                RhFactor = dto.RhFactor,
+                Component = dto.Component,
+                ExpiryDate = expiry,
+                UnitsAvailable = 0
+            };
+            _db.BloodInventories.Add(lot);
+        }
+
+        lot.UnitsAvailable += dto.Units;
+        lot.UpdatedAt = now;
+        _db.InventoryMovements.Add(InventoryStore.Movement(
+            lot, dto.Units, InventoryMovementReason.Received, now, null, GetCurrentUserId()));
+
+        var conflict = await SaveAsync(ct);
+        if (conflict is not null) return conflict;
+
+        _logger.LogInformation(
+            "Nguoi dung {UserId} nhap {Units} don vi {Component} {Group} han {Expiry} vao kho {HospitalId}",
+            GetCurrentUserId(), dto.Units, dto.Component, FormatGroup(dto.BloodGroup, dto.RhFactor), expiry, hid);
+
+        return Ok(await LoadAsync(hid, ct));
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>Sua so don vi mot lo: kiem ke, ghi da phat, hoac huy.</summary>
+    [HttpPut("lots/{id:guid}")]
+    public async Task<ActionResult<InventoryDto>> AdjustLot(
+        Guid id, [FromBody] AdjustLotDto dto, CancellationToken ct)
+    {
+        if (dto.Units is < 0 or > 9999)
+            return BadRequest(new { message = "So don vi phai tu 0 den 9999." });
+        if (dto.Reason is not (InventoryMovementReason.Adjusted
+                            or InventoryMovementReason.Issued
+                            or InventoryMovementReason.Expired))
+            return BadRequest(new { message = "Ly do sua kho khong hop le." });
+
+        var lot = await _db.BloodInventories.FirstOrDefaultAsync(i => i.Id == id, ct);
+
+        // Lo cua benh vien khac: tra 404 nhu khong ton tai, khong lo thong tin.
+        if (lot is null || !CanTouch(lot.HospitalId))
+            return NotFound(new { message = "Khong tim thay lo mau nay." });
+
+        if (lot.UnitsAvailable != dto.ExpectedUnits)
+            return LotChanged();
+
+        int delta = dto.Units - lot.UnitsAvailable;
+
+        // "Da phat" va "Huy" chi lam GIAM; tang thi phai la nhap lo / kiem ke.
+        if (delta > 0 && dto.Reason != InventoryMovementReason.Adjusted)
+            return BadRequest(new { message = "Muon tang so don vi hay nhap lo moi hoac chon kiem ke." });
+
+        if (delta == 0) return Ok(await LoadAsync(lot.HospitalId, ct));
+
+        var now = DateTimeOffset.Now;
+        lot.UnitsAvailable = dto.Units;
+        lot.UpdatedAt = now;
+        _db.InventoryMovements.Add(InventoryStore.Movement(
+            lot, delta, dto.Reason, now, null, GetCurrentUserId()));
+
+        var conflict = await SaveAsync(ct);
+        if (conflict is not null) return conflict;
+
+        return Ok(await LoadAsync(lot.HospitalId, ct));
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>Huy moi lo da qua han (dua ve 0, ghi so cai "Expired").</summary>
+    [HttpPost("discard-expired")]
+    public async Task<ActionResult<InventoryDto>> DiscardExpired(
+        [FromBody] DiscardExpiredDto dto, CancellationToken ct)
     {
         var scope = ResolveHospital(dto.HospitalId);
         if (scope.Error is not null) return scope.Error;
@@ -77,81 +199,26 @@ public sealed class InventoryController : ControllerBase
         if (!await _db.Hospitals.AnyAsync(h => h.Id == hid, ct))
             return HospitalNotFound();
 
-        // --- Kiem tra dau vao ---
-        foreach (var item in dto.Items)
-        {
-            if (!Enum.IsDefined(item.BloodGroup) || !Enum.IsDefined(item.RhFactor))
-                return BadRequest(new { message = "Nhom mau khong hop le." });
-        }
+        var now = DateTimeOffset.Now;
+        var today = Today(now);
 
-        bool duplicated = dto.Items
-            .GroupBy(i => (i.BloodGroup, i.RhFactor))
-            .Any(g => g.Count() > 1);
-        if (duplicated)
-            return BadRequest(new { message = "Mot nhom mau bi gui nhieu lan." });
-
-        // --- Doc cac dong hien co (co theo doi thay doi) ---
-        var rows = await _db.BloodInventories
-            .Where(i => i.HospitalId == hid)
+        var expired = await _db.BloodInventories
+            .Where(i => i.HospitalId == hid && i.UnitsAvailable > 0
+                     && i.ExpiryDate != null && i.ExpiryDate < today)
             .ToListAsync(ct);
 
-        var byKey = rows.ToDictionary(r => (r.BloodGroup, r.RhFactor));
-
-        // --- Chong ghi de: so trong CSDL phai bang so ung dung da thay ---
-        var conflicts = dto.Items
-            .Where(i => (byKey.TryGetValue((i.BloodGroup, i.RhFactor), out var r)
-                            ? r.UnitsAvailable : 0) != i.ExpectedUnits)
-            .Select(i => FormatGroup(i.BloodGroup, i.RhFactor))
-            .ToList();
-
-        if (conflicts.Count > 0)
-            return Conflict(new
-            {
-                message = $"Kho nhom {string.Join(", ", conflicts)} vua thay doi "
-                        + "(he thong da lay mau cho mot yeu cau). Hay tai lai roi nhap lai."
-            });
-
-        // --- Ghi ---
-        var now = DateTimeOffset.Now;
-        var changes = new List<string>();
-
-        foreach (var item in dto.Items)
+        foreach (var lot in expired)
         {
-            var key = (item.BloodGroup, item.RhFactor);
-
-            if (byKey.TryGetValue(key, out var row))
-            {
-                if (row.UnitsAvailable == item.UnitsAvailable) continue;
-
-                changes.Add($"{FormatGroup(key.BloodGroup, key.RhFactor)} {row.UnitsAvailable}->{item.UnitsAvailable}");
-                row.UnitsAvailable = item.UnitsAvailable;
-                row.UpdatedAt = now;
-            }
-            else
-            {
-                if (item.UnitsAvailable == 0) continue;  // khong tao dong rong
-
-                changes.Add($"{FormatGroup(key.BloodGroup, key.RhFactor)} 0->{item.UnitsAvailable}");
-                _db.BloodInventories.Add(new BloodInventory
-                {
-                    Id = Guid.NewGuid(),
-                    HospitalId = hid,
-                    BloodGroup = item.BloodGroup,
-                    RhFactor = item.RhFactor,
-                    UnitsAvailable = item.UnitsAvailable,
-                    UpdatedAt = now
-                });
-            }
+            _db.InventoryMovements.Add(InventoryStore.Movement(
+                lot, -lot.UnitsAvailable, InventoryMovementReason.Expired, now, null, GetCurrentUserId()));
+            lot.UnitsAvailable = 0;
+            lot.UpdatedAt = now;
         }
 
-        if (changes.Count > 0)
+        if (expired.Count > 0)
         {
-            await _db.SaveChangesAsync(ct);
-
-            // Chua co bang lich su kho: ghi log de con truy vet duoc ai sua gi
-            _logger.LogInformation(
-                "Nguoi dung {UserId} cap nhat kho benh vien {HospitalId}: {Changes}",
-                GetCurrentUserId(), hid, string.Join(", ", changes));
+            var conflict = await SaveAsync(ct);
+            if (conflict is not null) return conflict;
         }
 
         return Ok(await LoadAsync(hid, ct));
@@ -170,30 +237,133 @@ public sealed class InventoryController : ControllerBase
 
         if (hospitalName is null) return null;
 
+        var now = DateTimeOffset.Now;
+        var today = Today(now);
+
+        // Muc 6.8: so ngay cung ung theo nhom / che pham.
+        var forecast = await SupplyForecaster.LoadAsync(_db, hospitalId, now, ct);
+
         var rows = await _db.BloodInventories
             .AsNoTracking()
             .Where(i => i.HospitalId == hospitalId)
             .ToListAsync(ct);
 
-        var byKey = rows.ToDictionary(r => (r.BloodGroup, r.RhFactor));
+        var components = ComponentInfo.All.Select(c =>
+        {
+            int soonDays = ComponentInfo.ExpiringSoonDays(c);
+
+            var groups = AllGroups.Select(g =>
+            {
+                var lots = rows.Where(r => r.Component == c && r.BloodGroup == g.Group && r.RhFactor == g.Rh)
+                               .ToList();
+                var usable = lots.Where(l => l.UnitsAvailable > 0 && !InventoryStore.IsExpired(l, today)).ToList();
+                var f = forecast.Items.GetValueOrDefault((g.Group, g.Rh, c));
+
+                return new InventoryGroupDto
+                {
+                    BloodGroup = g.Group,
+                    RhFactor = g.Rh,
+                    BloodGroupText = FormatGroup(g.Group, g.Rh),
+                    UnitsAvailable = usable.Sum(l => l.UnitsAvailable),
+                    ExpiringSoonUnits = usable
+                        .Where(l => l.ExpiryDate is { } d && d.DayNumber - today.DayNumber <= soonDays)
+                        .Sum(l => l.UnitsAvailable),
+                    ExpiredUnits = lots.Where(l => l.UnitsAvailable > 0 && InventoryStore.IsExpired(l, today))
+                                       .Sum(l => l.UnitsAvailable),
+                    NearestExpiry = usable.Where(l => l.ExpiryDate is not null)
+                                          .Select(l => l.ExpiryDate).Min(),
+                    Lots = InventoryStore.Fefo(lots.Where(l => l.UnitsAvailable > 0))
+                        .Select(l => new InventoryLotDto
+                        {
+                            Id = l.Id,
+                            Units = l.UnitsAvailable,
+                            ExpiryDate = l.ExpiryDate,
+                            Expired = InventoryStore.IsExpired(l, today),
+                            DaysLeft = l.ExpiryDate is { } d ? d.DayNumber - today.DayNumber : null,
+                            UpdatedAt = l.UpdatedAt
+                        })
+                        .ToList(),
+                    // Khong co ton va khong tieu thu: khong co gi de du bao.
+                    AvgDailyUse = f?.AvgDailyUse ?? 0,
+                    DaysOfSupply = f?.DaysOfSupply,
+                    SupplyStatus = (f?.Status
+                                    ?? (forecast.EnoughHistory
+                                        ? SupplyForecaster.Status.NoUsage
+                                        : SupplyForecaster.Status.NoData)).ToString()
+                };
+            }).ToList();
+
+            return new InventoryComponentDto
+            {
+                Component = c,
+                ComponentText = ComponentInfo.Text(c),
+                ShelfLifeDays = ComponentInfo.ShelfLifeDays(c),
+                ExpiringSoonDays = soonDays,
+                ShortageDays = ComponentInfo.ShortageDays(c),
+                WatchDays = ComponentInfo.WatchDays(c),
+                UnitsAvailable = groups.Sum(g => g.UnitsAvailable),
+                ExpiringSoonUnits = groups.Sum(g => g.ExpiringSoonUnits),
+                ExpiredUnits = groups.Sum(g => g.ExpiredUnits),
+                Groups = groups
+            };
+        }).ToList();
+
+        // Tong co hong cau (mau toan phan + khoi hong cau) - giong trang chu.
+        var items = AllGroups.Select(g =>
+        {
+            var red = rows.Where(r => ComponentInfo.HasRedCells(r.Component)
+                                   && r.BloodGroup == g.Group && r.RhFactor == g.Rh).ToList();
+            return new InventoryItemDto
+            {
+                BloodGroup = g.Group,
+                RhFactor = g.Rh,
+                BloodGroupText = FormatGroup(g.Group, g.Rh),
+                UnitsAvailable = red.Where(l => l.UnitsAvailable > 0 && !InventoryStore.IsExpired(l, today))
+                                    .Sum(l => l.UnitsAvailable),
+                UpdatedAt = red.Count == 0 ? null : red.Max(l => l.UpdatedAt)
+            };
+        }).ToList();
 
         return new InventoryDto
         {
             HospitalId = hospitalId,
             HospitalName = hospitalName,
-            Items = AllGroups.Select(g =>
-            {
-                byKey.TryGetValue((g.Group, g.Rh), out var row);
-                return new InventoryItemDto
-                {
-                    BloodGroup = g.Group,
-                    RhFactor = g.Rh,
-                    BloodGroupText = FormatGroup(g.Group, g.Rh),
-                    UnitsAvailable = row?.UnitsAvailable ?? 0,
-                    UpdatedAt = row?.UpdatedAt
-                };
-            }).ToList()
+            Items = items,
+            Components = components,
+            ExpiredUnits = components.Sum(c => c.ExpiredUnits),
+            EnoughHistory = forecast.EnoughHistory,
+            HistoryDays = forecast.HistoryDays,
+            ForecastWindowDays = forecast.WindowDays
         };
+    }
+
+    /// <summary>Luu; tranh chap voi lan lay mau cua he thong -> 409.</summary>
+    private async Task<ActionResult?> SaveAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            return null;
+        }
+        catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
+        {
+            _db.ChangeTracker.Clear();
+            return LotChanged();
+        }
+    }
+
+    private ActionResult LotChanged() => Conflict(new
+    {
+        message = "Kho vua thay doi (he thong da lay mau cho mot yeu cau, hoac nguoi khac vua sua). "
+                + "Hay tai lai roi thao tac lai."
+    });
+
+    /// <summary>Dieu phoi vien chi dung vao kho benh vien minh; Admin moi kho.</summary>
+    private bool CanTouch(Guid hospitalId)
+    {
+        if (User.IsInRole("Admin")) return true;
+        var claim = User.FindFirst("hospitalId")?.Value;
+        return Guid.TryParse(claim, out var mine) && mine == hospitalId;
     }
 
     /// <summary>
@@ -222,10 +392,10 @@ public sealed class InventoryController : ControllerBase
     private ActionResult HospitalNotFound()
         => NotFound(new { message = "Khong tim thay benh vien." });
 
-    private Guid GetCurrentUserId()
+    private Guid? GetCurrentUserId()
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(claim, out var id) ? id : Guid.Empty;
+        return Guid.TryParse(claim, out var id) ? id : null;
     }
 
     private static string FormatGroup(BloodGroup g, RhFactor rh)

@@ -1,4 +1,5 @@
-﻿using BloodDispatch.Domain.Enums;
+﻿using BloodDispatch.Api.Services;
+using BloodDispatch.Domain.Enums;
 
 namespace BloodDispatch.Api.Dtos;
 
@@ -19,6 +20,10 @@ public sealed class CreateRequestDto
     public Guid HospitalId { get; set; }
     public BloodGroup BloodGroup { get; set; }
     public RhFactor RhFactor { get; set; }
+
+    /// <summary>Che pham can (muc 6.4). Khong gui = mau toan phan.</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
     public int UnitsNeeded { get; set; }
     public DateTimeOffset Deadline { get; set; }
     public RequestPriority Priority { get; set; }
@@ -30,6 +35,11 @@ public sealed class BloodRequestDto
     public Guid Id { get; set; }
     public string HospitalName { get; set; } = string.Empty;
     public string BloodGroupText { get; set; } = string.Empty;
+
+    /// <summary>Che pham can (muc 6.4).</summary>
+    public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+    public string ComponentText { get; set; } = string.Empty;
+
     public int UnitsNeeded { get; set; }
     public int UnitsFulfilled { get; set; }
     public DateTimeOffset Deadline { get; set; }
@@ -111,6 +121,15 @@ public sealed class DispatchResponseDto
     public double TotalCost { get; set; }
 
     public List<SelectedDonorDto> Selected { get; set; } = new();
+
+    /// <summary>
+    /// Muc 6.6: thoi gian di chuyen cua nhung nguoi duoc chon lay tu dau -
+    /// duong that (OSRM), duong chim bay, hay lan ca hai.
+    /// </summary>
+    public TravelTimeSource TravelTimeSource { get; set; } = TravelTimeSource.StraightLine;
+
+    /// <summary>He so gio cao diem da nhan vao thoi gian di chuyen (1 = khong).</summary>
+    public double RushHourFactor { get; set; } = 1.0;
 
     /// <summary>Chi co gia tri khi IsFeasible = false.</summary>
     public List<ExclusionDto> ExclusionBreakdown { get; set; } = new();

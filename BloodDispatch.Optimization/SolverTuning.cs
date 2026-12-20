@@ -27,8 +27,16 @@ public sealed record SolverTuning(
     double AlphaScale = 1.0,
     double? RarityWeight = null,
     bool EnforceCallLimit = true,
-    IReadOnlySet<Guid>? PinnedDonorIds = null)
+    IReadOnlySet<Guid>? PinnedDonorIds = null,
+    ScreeningPassModel? ScreeningPass = null)
 {
+    /// <summary>
+    /// q_i cua mot nguoi hien (muc 6.9). Khong bat ScreeningPass -> 1,0,
+    /// tuc rang buoc C6 dung p_i nhu cu.
+    /// </summary>
+    public double ScreeningPassFor(int weeksSinceLastDonation)
+        => ScreeningPass?.For(weeksSinceLastDonation) ?? 1.0;
+
     /// <summary>Khong hieu chinh gi - dung cho cong thuc tay.</summary>
     public static SolverTuning Default { get; } = new();
 

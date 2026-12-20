@@ -165,4 +165,70 @@ public sealed class FirebaseNotificationSender : INotificationSender
             _logger.LogError(e, "Khong gui duoc thong bao FCM cho yeu cau {RequestId}", request.Id);
         }
     }
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Thong bao cho dieu phoi vien. Kieu "dispatcher" de ung dung biet day
+    /// khong phai loi goi hien mau; requestId de bam vao la mo dung yeu cau.
+    /// Loi khi gui chi ghi log, khong nem ra ngoai (giong SendCallsAsync).
+    /// </summary>
+    public async Task NotifyDispatchersAsync(
+        BloodRequest request, string title, string body, CancellationToken ct = default)
+    {
+        try
+        {
+            var tokens = await DispatcherDevices.TokensForHospitalAsync(_db, request.HospitalId, ct);
+            if (tokens.Count == 0) return;
+
+#pragma warning disable CS0618
+            var messages = tokens.Select(t => new Message
+            {
+                Token = t,
+                Notification = new Notification { Title = title, Body = body },
+                Data = new Dictionary<string, string>
+                {
+                    ["type"] = "dispatcher",
+                    ["requestId"] = request.Id.ToString()
+                },
+                Android = new AndroidConfig
+                {
+                    Priority = Priority.High,
+                    // Qua han chot thi thong bao khong con y nghia
+                    TimeToLive = request.Deadline > DateTimeOffset.Now
+                        ? request.Deadline - DateTimeOffset.Now
+                        : TimeSpan.FromMinutes(5)
+                }
+            }).ToList();
+#pragma warning restore CS0618
+
+            var deadTokens = new List<string>();
+            foreach (var batch in messages.Chunk(500))
+            {
+                var res = await FirebaseMessaging.DefaultInstance.SendEachAsync(batch, ct);
+                for (int i = 0; i < res.Responses.Count; i++)
+                {
+                    var r = res.Responses[i];
+                    if (r.IsSuccess) continue;
+
+                    if (r.Exception?.MessagingErrorCode is MessagingErrorCode.Unregistered
+                                                        or MessagingErrorCode.InvalidArgument
+                                                        or MessagingErrorCode.SenderIdMismatch)
+#pragma warning disable CS0618
+                        deadTokens.Add(batch[i].Token);
+#pragma warning restore CS0618
+                    else
+                        _logger.LogWarning(r.Exception, "Gui FCM cho dieu phoi vien that bai");
+                }
+            }
+
+            if (deadTokens.Count > 0)
+                await _db.Devices
+                    .Where(dv => deadTokens.Contains(dv.FcmToken))
+                    .ExecuteDeleteAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _logger.LogError(e, "Khong gui duoc thong bao cho dieu phoi vien, yeu cau {RequestId}", request.Id);
+        }
+    }
 }

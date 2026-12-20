@@ -1,4 +1,6 @@
+import 'blood_component.dart';
 import 'inventory.dart';
+import 'pre_screening.dart';
 
 // =====================================================================
 // Du lieu man "Trang chu" dieu phoi vien - GET /dispatcher/home
@@ -15,6 +17,12 @@ class DispatcherHome {
 
   final int lowStockUnits;
 
+  /// Muc 6.8: nhom / che pham sap thieu hoac can theo doi, it ngay truoc.
+  final List<SupplyAlert> supplyAlerts;
+
+  /// Benh vien du du lieu de du bao chua.
+  final bool supplyForecastReady;
+
   const DispatcherHome({
     required this.hospitalId,
     required this.hospitalName,
@@ -22,6 +30,8 @@ class DispatcherHome {
     required this.actionItems,
     required this.inventory,
     required this.lowStockUnits,
+    this.supplyAlerts = const <SupplyAlert>[],
+    this.supplyForecastReady = false,
   });
 
   factory DispatcherHome.fromJson(Map<String, dynamic> j) => DispatcherHome(
@@ -36,6 +46,48 @@ class DispatcherHome {
             .map((e) => InventoryItem.fromJson(e as Map<String, dynamic>))
             .toList(),
         lowStockUnits: (j['lowStockUnits'] ?? 5) as int,
+        supplyAlerts: ((j['supplyAlerts'] ?? const <dynamic>[]) as List)
+            .map((e) => SupplyAlert.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        supplyForecastReady: (j['supplyForecastReady'] ?? false) as bool,
+      );
+}
+
+/// Mot canh bao sap thieu mau (muc 6.8).
+class SupplyAlert {
+  final String bloodGroupText;
+  final String component;
+  final String componentText;
+  final int unitsAvailable;
+  final double avgDailyUse;
+  final double daysOfSupply;
+
+  /// SupplyStatus.shortage hoac SupplyStatus.watch.
+  final String status;
+
+  const SupplyAlert({
+    required this.bloodGroupText,
+    required this.component,
+    required this.componentText,
+    required this.unitsAvailable,
+    required this.avgDailyUse,
+    required this.daysOfSupply,
+    required this.status,
+  });
+
+  bool get isShortage => status == SupplyStatus.shortage;
+
+  String get componentLabel =>
+      componentText.isNotEmpty ? componentText : BloodComponents.label(component);
+
+  factory SupplyAlert.fromJson(Map<String, dynamic> j) => SupplyAlert(
+        bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        component: BloodComponents.parse(j['component']),
+        componentText: (j['componentText'] ?? '') as String,
+        unitsAvailable: (j['unitsAvailable'] ?? 0) as int,
+        avgDailyUse: (j['avgDailyUse'] as num?)?.toDouble() ?? 0,
+        daysOfSupply: (j['daysOfSupply'] as num?)?.toDouble() ?? 0,
+        status: (j['status'] ?? SupplyStatus.watch) as String,
       );
 }
 
@@ -65,6 +117,10 @@ class ActionItem {
   final String requestId;
   final String bloodGroupText;
 
+  /// Ma che pham (muc 6.4) va nhan cua may chu.
+  final String component;
+  final String componentText;
+
   /// "Normal" / "Urgent" / "Critical"
   final String priority;
 
@@ -76,9 +132,14 @@ class ActionItem {
   final bool notDispatched;
   final int awaitingConfirmation;
 
+  /// So nguoi vua bao huy (60 phut qua) ma yeu cau van con thieu nguoi
+  final int recentCancellations;
+
   const ActionItem({
     required this.requestId,
     required this.bloodGroupText,
+    this.component = BloodComponents.wholeBlood,
+    this.componentText = '',
     required this.priority,
     required this.unitsRemaining,
     required this.deadline,
@@ -86,11 +147,19 @@ class ActionItem {
     required this.deadlineSoon,
     required this.notDispatched,
     required this.awaitingConfirmation,
+    this.recentCancellations = 0,
   });
+
+  bool get isWholeBlood => component == BloodComponents.wholeBlood;
+
+  String get componentLabel =>
+      componentText.isNotEmpty ? componentText : BloodComponents.label(component);
 
   factory ActionItem.fromJson(Map<String, dynamic> j) => ActionItem(
         requestId: j['requestId'] as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        component: BloodComponents.parse(j['component']),
+        componentText: (j['componentText'] ?? '') as String,
         priority: (j['priority'] ?? 'Normal') as String,
         unitsRemaining: (j['unitsRemaining'] ?? 0) as int,
         deadline: DateTime.parse(j['deadline'] as String),
@@ -98,6 +167,7 @@ class ActionItem {
         deadlineSoon: (j['deadlineSoon'] ?? false) as bool,
         notDispatched: (j['notDispatched'] ?? false) as bool,
         awaitingConfirmation: (j['awaitingConfirmation'] ?? 0) as int,
+        recentCancellations: (j['recentCancellations'] ?? 0) as int,
       );
 }
 
@@ -110,6 +180,15 @@ class ArrivalLookup {
   final String requestBloodGroupText;
   final int unitsRemaining;
 
+  // ---- Muc 6.9: de nhan vien chuan bi kham nhanh ----
+  final DateTime? expectedArrivalAt;
+  final bool etaReportedByDonor;
+  final int donationCount;
+  final DateTime? lastDonationDate;
+
+  /// Null = nguoi hien chua khai truoc phieu.
+  final PreScreeningStaffView? preScreening;
+
   const ArrivalLookup({
     required this.requestId,
     required this.callId,
@@ -117,6 +196,11 @@ class ArrivalLookup {
     required this.donorBloodGroupText,
     required this.requestBloodGroupText,
     required this.unitsRemaining,
+    this.expectedArrivalAt,
+    this.etaReportedByDonor = false,
+    this.donationCount = 0,
+    this.lastDonationDate,
+    this.preScreening,
   });
 
   factory ArrivalLookup.fromJson(Map<String, dynamic> j) => ArrivalLookup(
@@ -126,5 +210,18 @@ class ArrivalLookup {
         donorBloodGroupText: (j['donorBloodGroupText'] ?? '') as String,
         requestBloodGroupText: (j['requestBloodGroupText'] ?? '') as String,
         unitsRemaining: (j['unitsRemaining'] ?? 0) as int,
+        expectedArrivalAt: j['expectedArrivalAt'] == null
+            ? null
+            : DateTime.tryParse(j['expectedArrivalAt'] as String),
+        etaReportedByDonor: (j['etaReportedByDonor'] ?? false) as bool,
+        donationCount: (j['donationCount'] ?? 0) as int,
+        // DateOnly tu may chu: "2026-08-01" - khong co gio, khong doi mui gio.
+        lastDonationDate: j['lastDonationDate'] == null
+            ? null
+            : DateTime.tryParse(j['lastDonationDate'] as String),
+        preScreening: j['preScreening'] == null
+            ? null
+            : PreScreeningStaffView.fromJson(
+                j['preScreening'] as Map<String, dynamic>),
       );
 }

@@ -32,6 +32,7 @@ class RequestRepository {
     required String hospitalId,
     required String bloodGroup,
     required String rhFactor,
+    String component = 'WholeBlood',
     required int unitsNeeded,
     required DateTime deadline,
     required String priority,
@@ -40,6 +41,8 @@ class RequestRepository {
       'hospitalId': hospitalId,
       'bloodGroup': bloodGroup,
       'rhFactor': rhFactor,
+      // Muc 6.4: che pham can; khong gui thi may chu hieu la mau toan phan.
+      'component': component,
       'unitsNeeded': unitsNeeded,
       // toIso8601String cua DateTime co mui gio cua may -> backend doc dung
       'deadline': deadline.toIso8601String(),

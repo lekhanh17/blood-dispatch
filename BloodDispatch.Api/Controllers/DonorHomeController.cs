@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using BloodDispatch.Api.Dtos;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Enums;
 using BloodDispatch.Infrastructure.Data;
 using BloodDispatch.Optimization;
@@ -133,10 +134,9 @@ public sealed class DonorHomeController : ControllerBase
 
             var hospitalIds = hospitals.Select(h => h.Id).ToList();
 
-            var stock = await _db.BloodInventories
-                .Where(i => hospitalIds.Contains(i.HospitalId))
-                .Select(i => new { i.HospitalId, i.BloodGroup, i.RhFactor, i.UnitsAvailable })
-                .ToListAsync(ct);
+            // Muc 6.4: ton co hong cau con dung duoc (bo lo qua han).
+            var stock = await InventoryStore.RedCellStockAsync(
+                _db, hospitalIds, DateOnly.FromDateTime(DateTime.Today), ct);
 
             var openRequests = await _db.BloodRequests
                 .Where(r => r.Status == RequestStatus.Open && hospitalIds.Contains(r.HospitalId))
@@ -147,8 +147,7 @@ public sealed class DonorHomeController : ControllerBase
             {
                 foreach (var g in canDonateTo)
                 {
-                    var row = stock.FirstOrDefault(s =>
-                        s.HospitalId == h.Id && s.BloodGroup == g.Group && s.RhFactor == g.Rh);
+                    stock.TryGetValue((h.Id, g.Group, g.Rh), out var row);
 
                     var requests = openRequests
                         .Where(r => r.HospitalId == h.Id && r.BloodGroup == g.Group && r.RhFactor == g.Rh)
@@ -156,7 +155,7 @@ public sealed class DonorHomeController : ControllerBase
 
                     // Benh vien chua nhap so lieu nhom nay va khong co yeu cau
                     // dang mo -> khong biet co thieu hay khong, bo qua.
-                    bool lowStock = row is not null && row.UnitsAvailable < LowStockUnits;
+                    bool lowStock = row is not null && row.Units < LowStockUnits;
                     if (!lowStock && requests.Count == 0) continue;
 
                     shortages.Add(new HospitalShortageDto
@@ -167,7 +166,7 @@ public sealed class DonorHomeController : ControllerBase
                         Latitude = h.Point.Y,
                         Longitude = h.Point.X,
                         BloodGroupText = FormatGroup(g.Group, g.Rh),
-                        UnitsAvailable = row?.UnitsAvailable,
+                        UnitsAvailable = row?.Units,
                         OpenRequests = requests.Count,
                         Urgent = requests.Any(r => r.Priority is RequestPriority.Urgent or RequestPriority.Critical)
                     });

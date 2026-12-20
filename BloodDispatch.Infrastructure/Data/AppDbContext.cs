@@ -1,4 +1,5 @@
 ﻿using BloodDispatch.Domain.Entities;
+using BloodDispatch.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -36,8 +37,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<BloodRequest> BloodRequests => Set<BloodRequest>();
     public DbSet<CallRound> CallRounds => Set<CallRound>();
     public DbSet<Call> Calls => Set<Call>();
+    public DbSet<PreScreening> PreScreenings => Set<PreScreening>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<BloodInventory> BloodInventories => Set<BloodInventory>();
+    public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<DecisionLog> DecisionLogs => Set<DecisionLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -102,8 +105,41 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.HasIndex(c => new { c.ResponseStatus, c.ExpiresAt });
             e.Property(c => c.Score).HasPrecision(10, 4);
             e.Property(c => c.PredictedProbability).HasPrecision(5, 4);
+            e.Property(c => c.CancelReason).HasMaxLength(20);
+
+            // Concurrency token: moi lenh UPDATE kem dieu kien "trang thai van
+            // la gia tri da doc". Hai thao tac cung luc tren mot loi goi (nguoi
+            // hien huy / dieu phoi vien xac nhan Da hien) thi thao tac sau that
+            // bai ro rang thay vi ghi de len thao tac truoc. Khong doi cot nao
+            // trong bang, chi doi cau SQL EF sinh ra.
+            e.Property(c => c.ResponseStatus).IsConcurrencyToken();
+
+            // Moi nguoi hien chi co TOI DA MOT loi goi "song" (Pending = 1 hoac
+            // Accepted = 2) tai mot thoi diem, tren moi benh vien. Kiem tra o
+            // DispatchService van ho khi hai benh vien bam dieu phoi cung luc;
+            // chi muc duy nhat co loc nay chan o tang CSDL. So 1 va 2 phai khop
+            // enum CallResponseStatus - doi enum thi phai sua ca dong nay.
+            e.HasIndex(c => c.DonorId)
+             .IsUnique()
+             .HasFilter("[ResponseStatus] IN (1, 2)")
+             .HasDatabaseName("UX_Calls_Donor_Live");
             e.HasOne(c => c.Donor).WithMany(d => d.Calls)
              .HasForeignKey(c => c.DonorId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PreScreening>(e =>
+        {
+            e.HasKey(p => p.CallId);
+            e.Property(p => p.FormVersion).HasMaxLength(20);
+            // Bo cau hoi co dinh, cau tra loi la ma ngan: 2000 ky tu du dung
+            // va chan viec nhoi du lieu lon vao bang suc khoe.
+            e.Property(p => p.AnswersJson).HasMaxLength(2000);
+            // Chi muc cho viec don phieu cu theo thoi gian (CallHousekeeping).
+            e.HasIndex(p => p.SubmittedAt);
+            // Xoa loi goi thi xoa luon phieu: phieu khong co nghia neu mat loi goi.
+            e.HasOne(p => p.Call).WithOne(c => c.PreScreening)
+             .HasForeignKey<PreScreening>(p => p.CallId)
+             .OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Device>(e =>
@@ -115,7 +151,30 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
 
         b.Entity<BloodInventory>(e =>
         {
-            e.HasIndex(i => new { i.HospitalId, i.BloodGroup, i.RhFactor }).IsUnique();
+            // Muc 6.4: moi dong la mot lo (cung nhom, che pham, han dung).
+            // Chi muc duy nhat cu (benh vien, nhom, Rh) doi thanh co them che
+            // pham va han dung. EF tu them loc "[ExpiryDate] IS NOT NULL" nen
+            // dong "chua ro han" khong bi rang buoc - nhung chi du lieu cu moi
+            // co dong do (toi da mot dong moi nhom, tu chi muc cu); he thong
+            // khong bao gio tao dong khong han moi (nhap lo luon co han).
+            //
+            // Cot Component cua du lieu cu: migration dat mac dinh 1 (mau toan
+            // phan) cho cac dong co san. Mo hinh KHONG khai bao mac dinh CSDL
+            // vi C# luon gan gia tri hop le (xem InventoryLotsAndComponents).
+            e.HasIndex(i => new { i.HospitalId, i.BloodGroup, i.RhFactor, i.Component, i.ExpiryDate })
+             .IsUnique();
+
+            // Hai lan dieu phoi cung lay mot lo, hoac dieu phoi vien sua dung
+            // luc he thong lay mau: lenh sau that bai ro rang thay vi tru sai.
+            e.Property(i => i.UnitsAvailable).IsConcurrencyToken();
+        });
+
+        b.Entity<InventoryMovement>(e =>
+        {
+            // Truy van chinh: tieu thu cua mot benh vien theo thoi gian (muc 6.8).
+            e.HasIndex(m => new { m.HospitalId, m.CreatedAt });
+            e.HasOne<Hospital>().WithMany()
+             .HasForeignKey(m => m.HospitalId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<DecisionLog>(e =>

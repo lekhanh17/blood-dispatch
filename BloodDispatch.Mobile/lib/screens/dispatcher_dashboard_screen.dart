@@ -12,6 +12,7 @@ import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/request_provider.dart';
 import 'ai_performance_screen.dart';
+import 'arrival_check_in_screen.dart';
 import 'create_request_screen.dart';
 import 'inventory_screen.dart';
 import 'qr_scan_screen.dart';
@@ -131,6 +132,15 @@ class DispatcherDashboardScreen extends ConsumerWidget {
                   items: h.actionItems,
                   onOpen: (ActionItem a) => _openRequest(context, ref, a),
                 ),
+                // Muc 6.8: chi hien khi co nhom sap thieu / can theo doi -
+                // khong co thi khong chiem cho tren trang chu.
+                if (h.supplyAlerts.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xxl),
+                  SupplyAlertSection(
+                    alerts: h.supplyAlerts,
+                    onOpen: () => _openInventory(context, ref),
+                  ),
+                ],
                 if (h.inventory.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.xxl),
                   _InventorySection(
@@ -172,7 +182,8 @@ class DispatcherDashboardScreen extends ConsumerWidget {
     _refresh(ref);
   }
 
-  /// Quet the nguoi hien -> tim loi goi dang den -> hoi xac nhan "Da hien".
+  /// Quet the nguoi hien -> tim loi goi dang den -> man hinh tiep nhan
+  /// (phieu khai truoc, gio den, lich su hien) -> xac nhan "Da hien".
   Future<void> _scan(BuildContext context, WidgetRef ref) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
@@ -186,32 +197,10 @@ class DispatcherDashboardScreen extends ConsumerWidget {
           await ref.read(dispatcherHomeRepositoryProvider).findArrival(donorId);
       if (!context.mounted) return;
 
-      final bool? ok = await showDialog<bool>(
-        context: context,
-        builder: (BuildContext ctx) => AlertDialog(
-          backgroundColor: AppColors.canvas,
-          title: Text('Xác nhận đã hiến?', style: AppText.headingMd),
-          content: Text(
-            '${a.donorName} (${a.donorBloodGroupText}) đã đến và hiến xong '
-            'cho yêu cầu nhóm ${a.requestBloodGroupText} '
-            '(còn thiếu ${a.unitsRemaining} đơn vị).',
-            style: AppText.bodyMd,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text('Huỷ',
-                  style: AppText.buttonMd.copyWith(color: AppColors.mute)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text('Đã hiến',
-                  style: AppText.buttonMd.copyWith(color: AppColors.ink)),
-            ),
-          ],
-        ),
+      final bool? ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => ArrivalCheckInScreen(arrival: a)),
       );
-      if (ok != true) return;
+      if (ok != true || !context.mounted) return;
 
       await ref
           .read(arrivalRepositoryProvider)
@@ -529,7 +518,10 @@ class _ActionCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${a.unitsRemaining} đơn vị còn thiếu',
+                Text(
+                    a.isWholeBlood
+                        ? '${a.unitsRemaining} đơn vị còn thiếu'
+                        : '${a.unitsRemaining} đơn vị ${a.componentLabel.toLowerCase()} còn thiếu',
                     style: AppText.bodyStrong),
                 const SizedBox(height: 2),
                 Text(
@@ -565,6 +557,13 @@ class _ActionCard extends StatelessWidget {
                         background: AppColors.successPale,
                         foreground: AppColors.successDeep,
                       ),
+                    if (a.recentCancellations > 0)
+                      Pill(
+                        icon: Icons.person_remove_outlined,
+                        text: '${a.recentCancellations} người vừa báo hủy',
+                        background: AppColors.primaryTint,
+                        foreground: AppColors.error,
+                      ),
                   ],
                 ),
               ],
@@ -580,6 +579,107 @@ class _ActionCard extends StatelessWidget {
 // =====================================================================
 // 4. KHO MAU TOM TAT
 // =====================================================================
+/// Chu so ngay cung ung tren the canh bao: "~1,5 ngày" / "Đã hết".
+String supplyAlertDays(SupplyAlert a) =>
+    a.daysOfSupply <= 0 ? 'Đã hết' : formatSupplyDays(a.daysOfSupply);
+
+/// Khoi "Sắp thiếu máu" tren trang chu dieu phoi vien (muc 6.8).
+class SupplyAlertSection extends StatelessWidget {
+  const SupplyAlertSection({
+    super.key,
+    required this.alerts,
+    required this.onOpen,
+  });
+
+  final List<SupplyAlert> alerts;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final int shortCount = alerts.where((SupplyAlert a) => a.isShortage).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Sắp thiếu máu', style: AppText.headingLg)),
+            Pill(
+              text: '${alerts.length}',
+              background:
+                  shortCount > 0 ? AppColors.primary : AppColors.surfaceCard,
+              foreground: shortCount > 0 ? Colors.white : AppColors.ink,
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Kho hiện tại đủ bao nhiêu ngày theo mức dùng gần đây',
+          style: AppText.captionSm,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        for (final SupplyAlert a in alerts)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: _SupplyAlertRow(alert: a, onTap: onOpen),
+          ),
+      ],
+    );
+  }
+}
+
+class _SupplyAlertRow extends StatelessWidget {
+  const _SupplyAlertRow({required this.alert, required this.onTap});
+
+  final SupplyAlert alert;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final SupplyAlert a = alert;
+    final String days = supplyAlertDays(a);
+    final String level = a.isShortage ? 'Sắp thiếu' : 'Cần theo dõi';
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: '$level: ${a.bloodGroupText}, ${a.componentLabel}, '
+          'còn ${a.unitsAvailable} đơn vị, đủ $days',
+      onTap: onTap,
+      child: Pressable(
+        onTap: onTap,
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Row(
+          children: [
+            BloodBadge(a.bloodGroupText, size: 44),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(a.componentLabel, style: AppText.bodySmStrong),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Còn ${a.unitsAvailable} đơn vị · $level',
+                    style: AppText.captionSm,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              days,
+              style: AppText.bodySmStrong.copyWith(
+                color: a.isShortage ? AppColors.error : AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _InventorySection extends StatelessWidget {
   const _InventorySection({
     required this.items,

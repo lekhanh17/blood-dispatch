@@ -17,9 +17,18 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
   </ItemGroup>
 
+  <!-- Kiem thu tang dich vu va controller cua API: can khung ASP.NET Core
+       (ControllerBase, ILogger...) va CSDL trong bo nho thay cho SQL Server. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.0.11" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\BloodDispatch.Domain\BloodDispatch.Domain.csproj" />
     <ProjectReference Include="..\BloodDispatch.Optimization\BloodDispatch.Optimization.csproj" />
+    <ProjectReference Include="..\BloodDispatch.Infrastructure\BloodDispatch.Infrastructure.csproj" />
+    <ProjectReference Include="..\BloodDispatch.Api\BloodDispatch.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>

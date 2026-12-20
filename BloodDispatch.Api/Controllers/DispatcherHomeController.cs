@@ -1,4 +1,5 @@
 ﻿using BloodDispatch.Api.Dtos;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Enums;
 using BloodDispatch.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -35,7 +36,13 @@ public sealed class DispatcherHomeController : ControllerBase
 
     private const int DeadlineSoonMinutes = 60;
     private const int LowStockUnits = 5;
+
+    /// <summary>So canh bao sap thieu hien toi da o trang chu (muc 6.8).</summary>
+    private const int MaxSupplyAlerts = 6;
     private const int MaxActionItems = 10;
+
+    /// <summary>Nguoi tu huy trong khoang nay moi hien o muc "Can xu ly ngay".</summary>
+    private const int RecentCancelMinutes = 60;
 
     private static readonly (BloodGroup Group, RhFactor Rh)[] AllGroups =
     {
@@ -69,6 +76,7 @@ public sealed class DispatcherHomeController : ControllerBase
                 r.Id,
                 r.BloodGroup,
                 r.RhFactor,
+                r.Component,
                 r.Priority,
                 r.UnitsNeeded,
                 r.UnitsFulfilled,
@@ -94,6 +102,18 @@ public sealed class DispatcherHomeController : ControllerBase
             .Select(g => new { RequestId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RequestId, x => x.Count, ct);
 
+        // Nguoi vua tu huy (60 phut qua) - theo tung yeu cau. Chi bao khi
+        // yeu cau van con thieu nguoi (xem actionItems ben duoi): da du
+        // nguoi dang den thi viec ai do huy khong can xu ly gi them.
+        var cancelSince = now.AddMinutes(-RecentCancelMinutes);
+        var cancelled = await _db.Calls
+            .Where(c => c.ResponseStatus == CallResponseStatus.CancelledByDonor
+                     && c.CancelledAt >= cancelSince
+                     && openIds.Contains(c.CallRound.BloodRequestId))
+            .GroupBy(c => c.CallRound.BloodRequestId)
+            .Select(g => new { RequestId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.RequestId, x => x.Count, ct);
+
         // --- Thong ke hom nay ---
         var callsToday = _db.Calls.Where(c => c.SentAt >= todayStart);
         if (hid is { } h2) callsToday = callsToday.Where(c => c.CallRound.BloodRequest.HospitalId == h2);
@@ -114,20 +134,26 @@ public sealed class DispatcherHomeController : ControllerBase
             .Select(r =>
             {
                 int minutes = Math.Max(0, (int)(r.Deadline - now).TotalMinutes);
+                int onTheWay = awaiting.GetValueOrDefault(r.Id);
+                bool stillShort = r.UnitsNeeded - r.UnitsFulfilled - onTheWay > 0;
                 return new ActionItemDto
                 {
                     RequestId = r.Id,
                     BloodGroupText = FormatGroup(r.BloodGroup, r.RhFactor),
+                    Component = r.Component,
+                    ComponentText = ComponentInfo.Text(r.Component),
                     Priority = r.Priority.ToString(),
                     UnitsRemaining = Math.Max(0, r.UnitsNeeded - r.UnitsFulfilled),
                     Deadline = r.Deadline,
                     MinutesRemaining = minutes,
                     DeadlineSoon = minutes < DeadlineSoonMinutes,
                     NotDispatched = !dispatched.Contains(r.Id),
-                    AwaitingConfirmation = awaiting.GetValueOrDefault(r.Id)
+                    AwaitingConfirmation = onTheWay,
+                    RecentCancellations = stillShort ? cancelled.GetValueOrDefault(r.Id) : 0
                 };
             })
-            .Where(a => a.DeadlineSoon || a.NotDispatched || a.AwaitingConfirmation > 0)
+            .Where(a => a.DeadlineSoon || a.NotDispatched || a.AwaitingConfirmation > 0
+                     || a.RecentCancellations > 0)
             .OrderBy(a => a.Deadline)
             .Take(MaxActionItems)
             .ToList();
@@ -135,6 +161,8 @@ public sealed class DispatcherHomeController : ControllerBase
         // --- Kho mau (chi khi xem mot benh vien) ---
         string hospitalName = "Tat ca benh vien";
         var inventory = new List<InventoryItemDto>();
+        var supplyAlerts = new List<SupplyAlertDto>();
+        bool forecastReady = false;
 
         if (hid is { } h4)
         {
@@ -143,25 +171,45 @@ public sealed class DispatcherHomeController : ControllerBase
                 .Select(x => x.Name)
                 .FirstOrDefaultAsync(ct) ?? string.Empty;
 
-            var rows = await _db.BloodInventories
-                .AsNoTracking()
-                .Where(i => i.HospitalId == h4)
-                .ToListAsync(ct);
-
-            var byKey = rows.ToDictionary(r => (r.BloodGroup, r.RhFactor));
+            // Muc 6.4: tong cac lo co hong cau (mau toan phan + khoi hong cau)
+            // con dung duoc - lo qua han khong tinh.
+            var stock = await InventoryStore.RedCellStockAsync(
+                _db, new[] { h4 }, DateOnly.FromDateTime(now.Date), ct);
 
             inventory = AllGroups.Select(g =>
             {
-                byKey.TryGetValue((g.Group, g.Rh), out var row);
+                stock.TryGetValue((h4, g.Group, g.Rh), out var row);
                 return new InventoryItemDto
                 {
                     BloodGroup = g.Group,
                     RhFactor = g.Rh,
                     BloodGroupText = FormatGroup(g.Group, g.Rh),
-                    UnitsAvailable = row?.UnitsAvailable ?? 0,
+                    UnitsAvailable = row?.Units ?? 0,
                     UpdatedAt = row?.UpdatedAt
                 };
             }).ToList();
+
+            // Muc 6.8: canh bao sap thieu - sap thieu truoc, it ngay truoc.
+            var forecast = await SupplyForecaster.LoadAsync(_db, h4, now, ct);
+            forecastReady = forecast.EnoughHistory;
+            supplyAlerts = forecast.Items
+                .Where(kv => kv.Value.Status is SupplyForecaster.Status.Shortage or SupplyForecaster.Status.Watch
+                          && kv.Value.DaysOfSupply is not null)
+                .OrderBy(kv => kv.Value.Status == SupplyForecaster.Status.Shortage ? 0 : 1)
+                .ThenBy(kv => kv.Value.DaysOfSupply)
+                .ThenBy(kv => kv.Key.Component)
+                .Take(MaxSupplyAlerts)
+                .Select(kv => new SupplyAlertDto
+                {
+                    BloodGroupText = FormatGroup(kv.Key.Group, kv.Key.Rh),
+                    Component = kv.Key.Component,
+                    ComponentText = ComponentInfo.Text(kv.Key.Component),
+                    UnitsAvailable = kv.Value.UnitsAvailable,
+                    AvgDailyUse = kv.Value.AvgDailyUse,
+                    DaysOfSupply = kv.Value.DaysOfSupply!.Value,
+                    Status = kv.Value.Status.ToString()
+                })
+                .ToList();
         }
 
         return Ok(new DispatcherHomeDto
@@ -171,7 +219,9 @@ public sealed class DispatcherHomeController : ControllerBase
             Stats = stats,
             ActionItems = actionItems,
             Inventory = inventory,
-            LowStockUnits = LowStockUnits
+            LowStockUnits = LowStockUnits,
+            SupplyAlerts = supplyAlerts,
+            SupplyForecastReady = forecastReady
         });
     }
 
@@ -205,7 +255,13 @@ public sealed class DispatcherHomeController : ControllerBase
                 c.CallRound.BloodRequest.BloodGroup,
                 c.CallRound.BloodRequest.RhFactor,
                 c.CallRound.BloodRequest.UnitsNeeded,
-                c.CallRound.BloodRequest.UnitsFulfilled
+                c.CallRound.BloodRequest.UnitsFulfilled,
+                c.EtaAt,
+                c.RespondedAt,
+                c.TravelTimeMinutes,
+                Pre = c.PreScreening == null
+                    ? null
+                    : new { c.PreScreening.AnswersJson, c.PreScreening.Flagged, c.PreScreening.SubmittedAt }
             })
             .FirstOrDefaultAsync(ct);
 
@@ -215,11 +271,20 @@ public sealed class DispatcherHomeController : ControllerBase
                 message = "Nguoi hien nay khong co loi goi dang den nao tai benh vien cua ban."
             });
 
-        var donor = await (from d in _db.Donors
-                           join u in _db.Users on d.UserId equals u.Id
-                           where d.Id == donorId
-                           select new { u.FullName, d.BloodGroup, d.RhFactor })
-                          .FirstOrDefaultAsync(ct);
+        // Lay tu Donors truoc, ten tu Users sau (left join): thieu tai khoan
+        // thi van co nhom mau va ngay hien gan nhat cho nhan vien kham.
+        var donor = await _db.Donors
+            .Where(d => d.Id == donorId)
+            .Select(d => new
+            {
+                FullName = _db.Users.Where(u => u.Id == d.UserId).Select(u => u.FullName).FirstOrDefault(),
+                d.BloodGroup,
+                d.RhFactor,
+                d.LastDonationDate
+            })
+            .FirstOrDefaultAsync(ct);
+
+        int donationCount = await _db.Donations.CountAsync(x => x.DonorId == donorId, ct);
 
         return Ok(new ArrivalLookupDto
         {
@@ -228,7 +293,14 @@ public sealed class DispatcherHomeController : ControllerBase
             DonorName = donor?.FullName ?? "ND-" + donorId.ToString()[..8].ToUpperInvariant(),
             DonorBloodGroupText = donor is null ? string.Empty : FormatGroup(donor.BloodGroup, donor.RhFactor),
             RequestBloodGroupText = FormatGroup(hit.BloodGroup, hit.RhFactor),
-            UnitsRemaining = Math.Max(0, hit.UnitsNeeded - hit.UnitsFulfilled)
+            UnitsRemaining = Math.Max(0, hit.UnitsNeeded - hit.UnitsFulfilled),
+            ExpectedArrivalAt = ArrivalPrepService.ExpectedArrival(hit.EtaAt, hit.RespondedAt, hit.TravelTimeMinutes),
+            EtaReportedByDonor = hit.EtaAt is not null,
+            DonationCount = donationCount,
+            LastDonationDate = donor?.LastDonationDate,
+            PreScreening = hit.Pre is null
+                ? null
+                : ArrivalPrepService.ToStaffView(hit.Pre.AnswersJson, hit.Pre.Flagged, hit.Pre.SubmittedAt)
         });
     }
 

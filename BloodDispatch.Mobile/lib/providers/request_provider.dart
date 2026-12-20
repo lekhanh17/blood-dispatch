@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/api_client.dart';
@@ -9,6 +10,11 @@ import '../models/models.dart';
 
 class RequestRepository {
   final _dio = ApiClient.instance.dio;
+
+  /// Thoi gian cho rieng cho lenh dieu phoi. Mac dinh cua ApiClient la 30
+  /// giay, nhung dieu phoi phai nap du lieu, giai CP-SAT qua toi da 4 bac
+  /// leo thang (moi bac toi da 5 giay) roi moi ghi CSDL, nen de 90 giay.
+  static const Duration _dispatchTimeout = Duration(seconds: 90);
 
   Future<List<BloodRequestModel>> fetchOpen() async {
     final res = await _dio.get('/requests');
@@ -52,7 +58,10 @@ class RequestRepository {
 
   /// Goi bo giai CP-SAT. Day la loi goi quan trong nhat cua ca ung dung.
   Future<DispatchResult> dispatch(String requestId) async {
-    final res = await _dio.post('/requests/$requestId/dispatch');
+    final res = await _dio.post(
+      '/requests/$requestId/dispatch',
+      options: Options(receiveTimeout: _dispatchTimeout),
+    );
 
     if (res.statusCode != 200) {
       throw Exception(readErrorMessage(res, 'Không điều phối được'));

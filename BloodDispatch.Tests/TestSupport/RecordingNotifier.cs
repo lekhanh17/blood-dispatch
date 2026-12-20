@@ -9,18 +9,53 @@ namespace BloodDispatch.Tests.TestSupport;
 /// </summary>
 internal sealed class RecordingNotifier : INotificationSender
 {
+    private readonly object _gate = new();
+    private readonly List<DispatchService> _services = new();
+
     public List<(Guid RequestId, int CallCount)> CallBatches { get; } = new();
     public List<(Guid RequestId, string Title, string Body)> DispatcherMessages { get; } = new();
 
-    public Task SendCallsAsync(BloodRequest request, IReadOnlyList<Call> calls, CancellationToken ct = default)
+    /// <summary>true = gia lap Firebase loi: nem loi, khong ghi gi.</summary>
+    public bool Fail { get; set; }
+
+    /// <summary>Lan gui DAU TIEN cham di bay nhieu (gia lap Firebase cham).</summary>
+    public TimeSpan FirstCallDelay { get; set; }
+
+    private int _sends;
+
+    private async Task BeforeSendAsync()
     {
-        CallBatches.Add((request.Id, calls.Count));
-        return Task.CompletedTask;
+        if (Interlocked.Increment(ref _sends) == 1 && FirstCallDelay > TimeSpan.Zero)
+            await Task.Delay(FirstCallDelay);
+        if (Fail) throw new InvalidOperationException("Firebase gia lap loi");
     }
 
-    public Task NotifyDispatchersAsync(BloodRequest request, string title, string body, CancellationToken ct = default)
+    public async Task SendCallsAsync(BloodRequest request, IReadOnlyList<Call> calls, CancellationToken ct = default)
     {
-        DispatcherMessages.Add((request.Id, title, body));
-        return Task.CompletedTask;
+        await BeforeSendAsync();
+        lock (_gate) CallBatches.Add((request.Id, calls.Count));
+    }
+
+    public async Task NotifyDispatchersAsync(BloodRequest request, string title, string body, CancellationToken ct = default)
+    {
+        await BeforeSendAsync();
+        lock (_gate) DispatcherMessages.Add((request.Id, title, body));
+    }
+
+    /// <summary>DispatchService gui thong bao NEN - ghi nho de cho no gui xong.</summary>
+    public void Track(DispatchService svc)
+    {
+        lock (_gate) _services.Add(svc);
+    }
+
+    /// <summary>
+    /// Cho moi viec gui nen da xep hang xong. Goi TRUOC khi kiem tra
+    /// CallBatches / DispatcherMessages, ke ca khi muon kiem tra "khong gui gi".
+    /// </summary>
+    public async Task SettleAsync()
+    {
+        DispatchService[] all;
+        lock (_gate) all = _services.ToArray();
+        foreach (var s in all) await s.BackgroundWork;
     }
 }

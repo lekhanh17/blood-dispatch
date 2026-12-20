@@ -32,6 +32,7 @@ public class CancelByDonorTests
         Assert.True(saved.CancelledAt >= before);
         Assert.NotNull(saved.RespondedAt);                     // luc nhan loi van giu nguyen
 
+        await notifier.SettleAsync();
         var msg = Assert.Single(notifier.DispatcherMessages);
         Assert.Equal(req.Id, msg.RequestId);
         Assert.Contains("Không kịp đến", msg.Body);
@@ -54,6 +55,7 @@ public class CancelByDonorTests
         var notifier = new RecordingNotifier();
         await Services.Dispatch(db, notifier).CancelByDonorAsync(callA.Id, a.Id, "Busy");
 
+        await notifier.SettleAsync();
         var msg = Assert.Single(notifier.DispatcherMessages);
         Assert.Contains("vẫn đủ", msg.Body);
     }
@@ -75,6 +77,7 @@ public class CancelByDonorTests
 
         var saved = await db.Calls.AsNoTracking().SingleAsync(c => c.Id == call.Id);
         Assert.Equal(CallResponseStatus.Accepted, saved.ResponseStatus);
+        await notifier.SettleAsync();
         Assert.Empty(notifier.DispatcherMessages);
     }
 
@@ -101,6 +104,7 @@ public class CancelByDonorTests
 
         var saved = await db.Calls.AsNoTracking().SingleAsync(c => c.Id == call.Id);
         Assert.Equal(status, saved.ResponseStatus);
+        await notifier.SettleAsync();
         Assert.Empty(notifier.DispatcherMessages);
     }
 
@@ -141,6 +145,7 @@ public class CancelByDonorTests
 
         var saved = await db.Calls.AsNoTracking().SingleAsync(c => c.Id == call.Id);
         Assert.Equal(CallResponseStatus.CancelledByDonor, saved.ResponseStatus);
+        await notifier.SettleAsync();
         Assert.Empty(notifier.DispatcherMessages);
     }
 
@@ -169,6 +174,7 @@ public class CancelByDonorTests
         // Truoc khi huy: da co nguoi dang den du so -> khong goi them ai.
         var first = await svc.DispatchAsync(req.Id);
         Assert.Null(first.CallRoundId);
+        await notifier.SettleAsync();
         Assert.Empty(notifier.CallBatches);
 
         await svc.CancelByDonorAsync(callA.Id, a.Id, "Busy");
@@ -179,6 +185,7 @@ public class CancelByDonorTests
         Assert.NotEmpty(second.Selected);
         Assert.DoesNotContain(second.Selected, s => s.DonorId == a.Id);
         Assert.All(second.Selected, s => Assert.Contains(others, o => o.Id == s.DonorId));
+        await notifier.SettleAsync();
         Assert.Single(notifier.CallBatches);
         Assert.Equal(2, await db.CallRounds.CountAsync(r => r.BloodRequestId == req.Id));
     }
@@ -224,6 +231,7 @@ public class CallStatusConcurrencyTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Services.Dispatch(donorCtx, notifier).CancelByDonorAsync(callId, donorId, "Busy"));
         Assert.Contains("vua duoc cap nhat", ex.Message);
+        await notifier.SettleAsync();
         Assert.Empty(notifier.DispatcherMessages);
 
         using var check = TestDb.Create(name);

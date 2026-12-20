@@ -411,7 +411,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 }
 
-// =====================================================================
+// ==================================================================
 class _StepBar extends StatelessWidget {
   const _StepBar({required this.step});
 

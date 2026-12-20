@@ -173,6 +173,7 @@ public class BusyDonorTests
         Assert.Equal(0, failOnce.Remaining);
         using var check = TestDb.Create(name);
         Assert.Equal(1, await check.CallRounds.CountAsync(r => r.BloodRequestId == requestId));
+        await notifier.SettleAsync();
         Assert.Single(notifier.CallBatches);          // chi gui thong bao cho lan ghi thanh cong
     }
 
@@ -199,6 +200,7 @@ public class BusyDonorTests
         using var check = TestDb.Create(name);
         Assert.Equal(0, await check.CallRounds.CountAsync(r => r.BloodRequestId == requestId));
         Assert.Equal(0, await check.Calls.CountAsync());
+        await notifier.SettleAsync();
         Assert.Empty(notifier.CallBatches);
     }
 }

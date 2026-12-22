@@ -8,8 +8,8 @@
 -- Phan 1 - MOI tai khoan nguoi hien dang ky qua app (tai khoan khong gan
 --   benh vien) duoc dua ve trang thai goi duoc ngay: san sang, du suc khoe,
 --   khong tam hoan, chua hien gan day, nha cach benh vien cua dieu phoi
---   vien khoang 1 km; loi goi Pending cu cua ho chuyen sang Expired (muc 6.1
---   chi cho 1 loi goi dang cho). Bat luon "cho phep benh vien goi / nhan
+--   vien khoang 1 km; loi goi cu con dang cho / da nhan ma chua den cua ho
+--   duoc dong (muc 6.1 chi cho 1 loi goi dang mo), lich hen hien cu bi huy. Bat luon "cho phep benh vien goi / nhan
 --   truc tiep" de nut Goi / SMS / Zalo hien ra khi ho chua tra loi.
 --   1504 nguoi hien mau khong co tai khoan thi giu nguyen.
 --   -> Tao yeu cau DUNG NHOM MAU cua nguoi hien (in ra o cuoi) roi dieu phoi.
@@ -83,6 +83,22 @@ FROM dbo.Calls c
 JOIN dbo.Donors d ON d.Id = c.DonorId
 JOIN @Donors x ON x.UserId = d.UserId
 WHERE c.ResponseStatus = 1;
+
+-- Lan demo truoc da bam Dong y ma chua ai bam Da hien / Khong den: nguoi nay
+-- van bi coi la "dang tren duong" nen khong duoc goi. Accepted -> RequestClosed.
+UPDATE c SET ResponseStatus = 10
+FROM dbo.Calls c
+JOIN dbo.Donors d ON d.Id = c.DonorId
+JOIN @Donors x ON x.UserId = d.UserId
+WHERE c.ResponseStatus = 2;
+
+-- Lich hen hien da nhan cung lam ho ban (bang co tu ban cap nhat "DonationOffers").
+-- Pending / Accepted -> Cancelled.
+IF OBJECT_ID('dbo.DonationOffers') IS NOT NULL
+    EXEC (N'UPDATE o SET Status = 4, ClosedAt = SYSDATETIMEOFFSET()
+            FROM dbo.DonationOffers o JOIN dbo.Donors d ON d.Id = o.DonorId
+            JOIN dbo.AspNetUsers u ON u.Id = d.UserId
+            WHERE u.HospitalId IS NULL AND o.Status IN (1, 2);');
 
 -- Moi nguoi mot cho, cach benh vien 0,9 - 1,5 km ve phia bac
 UPDATE d SET

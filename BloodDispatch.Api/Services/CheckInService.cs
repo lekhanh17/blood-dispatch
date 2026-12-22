@@ -132,7 +132,11 @@ public sealed class CheckInService
         return v;
     }
 
-    public async Task<ScanResultDto> ScanAsync(string? qr, Guid hospitalId, CancellationToken ct = default)
+    /// <param name="hospitalId">
+    /// Null = quan tri vien khong gan benh vien: lay benh vien ma nguoi hien
+    /// dang toi / co lich hen. Nguoi tu den thi khong the doan benh vien.
+    /// </param>
+    public async Task<ScanResultDto> ScanAsync(string? qr, Guid? hospitalId, CancellationToken ct = default)
     {
         var now = DateTimeOffset.Now;
         var v = VerifyOrThrow(qr, now);
@@ -141,8 +145,13 @@ public sealed class CheckInService
         var donor = await _db.Donors.FirstOrDefaultAsync(d => d.Id == donorId, ct)
                     ?? throw new KeyNotFoundException("Khong tim thay nguoi hien cua ma QR nay.");
 
-        var arrival = await FindArrivalAsync(donorId, hospitalId, ct);
-        var offer = arrival is null ? await ActiveOfferHereAsync(donorId, hospitalId, now, ct) : null;
+        var here = hospitalId ?? await ExpectedHospitalAsync(donorId, now, ct)
+            ?? throw new ArgumentException(
+                "Nguoi hien khong co loi goi hay lich hen nao. Tai khoan quan tri khong gan benh vien nen "
+                + "khong tiep nhan nguoi tu den - hay dung tai khoan dieu phoi vien.");
+
+        var arrival = await FindArrivalAsync(donorId, here, ct);
+        var offer = arrival is null ? await ActiveOfferHereAsync(donorId, here, now, ct) : null;
 
         return new ScanResultDto
         {
@@ -150,7 +159,7 @@ public sealed class CheckInService
             Arrival = arrival,
             OfferId = offer?.Id,
             OfferScheduledAt = offer?.ScheduledAt,
-            Donor = await ProfileAsync(donor, hospitalId, now, ct),
+            Donor = await ProfileAsync(donor, here, now, ct),
             QrExpiresAt = v.ExpiresAt
         };
     }
@@ -188,6 +197,9 @@ public sealed class CheckInService
                          && c.CallRound.BloodRequest.Status != RequestStatus.Open)
                 .ToListAsync(ct);
             foreach (var c in closedCalls) c.ResponseStatus = CallResponseStatus.RequestClosed;
+
+            // Lich DA HEN da bi chan o tren, nen o day chi con dang ky dang cho.
+            await OfferService.CloseAfterDonationAsync(_db, donor, now, ct);
 
             try
             {
@@ -263,6 +275,26 @@ public sealed class CheckInService
             IneligibleReason = problem,
             CompatibleRequests = await WholeBloodDonation.OptionsAsync(_db, hospitalId, d.BloodGroup, d.RhFactor, ct)
         };
+    }
+
+    /// <summary>Benh vien nguoi hien dang toi (loi goi khan truoc, roi lich hen gan nhat). Null = khong co.</summary>
+    private async Task<Guid?> ExpectedHospitalAsync(Guid donorId, DateTimeOffset now, CancellationToken ct)
+    {
+        var called = await _db.Calls
+            .Where(c => c.DonorId == donorId && c.ResponseStatus == CallResponseStatus.Accepted
+                     && c.CallRound.BloodRequest.Status == RequestStatus.Open)
+            .OrderByDescending(c => c.SentAt)
+            .Select(c => (Guid?)c.CallRound.BloodRequest.HospitalId)
+            .FirstOrDefaultAsync(ct);
+        if (called is not null) return called;
+
+        return (await _db.DonationOffers
+                .Where(o => o.DonorId == donorId && o.Status == OfferStatus.Accepted)
+                .ToListAsync(ct))
+            .Where(o => OfferRules.IsActive(o.Status, o.WindowEnd, now))
+            .OrderBy(o => o.ScheduledAt)
+            .Select(o => (Guid?)o.HospitalId)
+            .FirstOrDefault();
     }
 
     private async Task<DonationOffer?> ActiveOfferHereAsync(Guid donorId, Guid hospitalId, DateTimeOffset now, CancellationToken ct)

@@ -501,6 +501,9 @@ public class CheckInApiTests
 
         var fresh = Assert.IsType<DonorQrDto>(Assert.IsType<OkObjectResult>((await api.GetQr(default)).Result).Value);
         Assert.Equal(d.Id, svc.Verify(fresh.Payload, DateTimeOffset.Now).DonorId);
+        // Ung dung dem theo so giay con lai, khong theo dong ho dien thoai.
+        Assert.InRange(fresh.ExpiresInSeconds, 590, 600);
+        Assert.InRange(home.QrExpiresInSeconds, 590, 600);
 
         var stranger = new DonorHomeController(db, svc)
         {

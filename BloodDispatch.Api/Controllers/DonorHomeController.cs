@@ -74,8 +74,14 @@ public sealed class DonorHomeController : ControllerBase
             return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
 
         var (token, expires) = _qr.Issue(donorId.Value, DateTimeOffset.Now);
-        return Ok(new DonorQrDto { Payload = token, ExpiresAt = expires });
+        return Ok(new DonorQrDto
+        {
+            Payload = token, ExpiresAt = expires, ExpiresInSeconds = SecondsLeft(expires)
+        });
     }
+
+    private static int SecondsLeft(DateTimeOffset expires) =>
+        Math.Max(0, (int)(expires - DateTimeOffset.Now).TotalSeconds);
 
     [HttpGet]
     public async Task<ActionResult<DonorHomeDto>> Get(CancellationToken ct)
@@ -216,6 +222,7 @@ public sealed class DonorHomeController : ControllerBase
             DonorId = donor.Id,
             QrPayload = qr.Token,
             QrExpiresAt = qr.ExpiresAt,
+            QrExpiresInSeconds = SecondsLeft(qr.ExpiresAt),
             DeferredUntil = donor.DeferredUntil is { } until && until > DateTimeOffset.Now ? until : null,
             Achievements = achievements,
             Compatibility = compatibility,

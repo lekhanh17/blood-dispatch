@@ -311,7 +311,8 @@ public sealed class DispatcherHomeController : ControllerBase
     public async Task<ActionResult<ScanResultDto>> Scan(
         [FromBody] ScanDto dto, [FromQuery] Guid? hospitalId, CancellationToken ct)
     {
-        var (hid, error) = ResolveHospital(hospitalId);
+        // Quan tri vien (hid null): dich vu tu tim benh vien nguoi hien dang toi.
+        var (hid, error) = ResolveScope(hospitalId);
         if (error is not null) return error;
         return await Run(() => CheckIn.ScanAsync(dto.Qr, hid, ct), this);
     }

@@ -224,7 +224,7 @@ builder.Services.AddSingleton<ITravelTimeProvider, OsrmTravelTimeProvider>();
 // loi goi het thoi han phan hoi sang Expired.
 builder.Services.AddHostedService<ExpiryCleanupService>();
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(o => o.Filters.Add(new WriteConflictFilter()))
     .AddJsonOptions(o =>
     {
         // Tra enum duoi dang chuoi ("A", "Positive") thay vi so (1, 1).

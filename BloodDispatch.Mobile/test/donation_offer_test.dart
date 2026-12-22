@@ -660,7 +660,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(Expanded, 'Đã hiến').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Không tính vào yêu cầu nào (nhập kho)'));
+      await tester.tap(find.text('Không tính vào yêu cầu nào'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(Expanded, 'Đã hiến').last);
       await tester.pumpAndSettle();

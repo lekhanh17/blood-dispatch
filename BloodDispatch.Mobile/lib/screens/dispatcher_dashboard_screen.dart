@@ -7,7 +7,6 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/dispatcher_home.dart';
 import '../models/inventory.dart';
-import '../models/models.dart';
 import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/offer_provider.dart';

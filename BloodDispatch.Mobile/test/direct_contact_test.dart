@@ -198,7 +198,7 @@ void main() {
       );
       expect(s, contains('Bệnh viện Chợ Rẫy'));
       expect(s, contains('AB-'));
-      expect(s, contains('09:05'));
+      expect(s, contains('09:05 ngày 22/12'));
     });
   });
 

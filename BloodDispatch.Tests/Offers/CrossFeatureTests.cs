@@ -214,4 +214,128 @@ public class CrossFeatureTests
         Assert.Contains(log.Sql, s => s.Contains("UPDATE"));
         Assert.True(log.Sql.Count >= 8, string.Join("\n", log.Sql));
     }
+
+    /// <summary>Ca can 1 nguoi, nguoi thu hai bam Dong y dung luc nguoi thu nhat dang ghi.</summary>
+    [Fact]
+    public async Task Nhieu_nguoi_dong_y_cung_luc_khong_nhan_qua_so_can()
+    {
+        var name = "bd-accept-" + Guid.NewGuid();
+        Guid first, second;
+        using (var s = TestDb.Create(name))
+        {
+            var req = TestDb.AddRequest(s, TestDb.AddHospital(s), unitsNeeded: 1);
+            first = TestDb.AddCall(s, req, OfferSeed.Donor(s, "A"), CallResponseStatus.Pending).Id;
+            second = TestDb.AddCall(s, req, OfferSeed.Donor(s, "B"), CallResponseStatus.Pending).Id;
+            await s.SaveChangesAsync();
+        }
+
+        // InMemory khong co ExecuteUpdate (huy loi goi con cho khi du nguoi)
+        // nen nem loi SAU khi da ghi - chi quan tam CSDL con lai gi.
+        async Task Respond(Guid call, params IInterceptor[] i)
+        {
+            using var db = TestDb.Create(name, i);
+            try { await Services.Dispatch(db, new RecordingNotifier()).RespondAsync(call, true); }
+            catch (InvalidOperationException) { }
+        }
+
+        Task? late = null;
+        await Respond(first, new RunBeforeSave(async () =>
+        {
+            late = Task.Run(() => Respond(second));
+            await Task.WhenAny(late, Task.Delay(1000));   // khong khoa thi no chen vao xong ngay
+        }));
+        await late!;
+
+        using var check = TestDb.Create(name);
+        Assert.Equal(1, await check.Calls.CountAsync(c => c.ResponseStatus == CallResponseStatus.Accepted));
+    }
+
+    // -----------------------------------------------------------------
+    // Hien xong roi thi dang ky / lich hen con mo khong dung duoc nua
+    // (phai cho du gian cach): khong de treo o hop thu benh vien.
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task Xac_nhan_hien_dong_lich_hen_con_mo_va_bao_benh_vien_kia()
+    {
+        using var db = TestDb.Create("bd-close-" + Guid.NewGuid());
+        var here = TestDb.AddHospital(db);
+        var other = TestDb.AddHospital(db);
+        var d = OfferSeed.Donor(db);
+        var req = TestDb.AddRequest(db, here, unitsNeeded: 3);
+        var call = TestDb.AddCall(db, req, d, CallResponseStatus.Accepted);
+        var offer = OfferSeed.Offer(db, d, other, OfferStatus.Accepted);
+        await db.SaveChangesAsync();
+
+        var sent = new RecordingNotifier();
+        var svc = Services.Dispatch(db, sent);
+        await svc.ConfirmDonationAsync(req.Id, call.Id);
+        await svc.BackgroundWork;
+
+        db.ChangeTracker.Clear();
+        var after = await db.DonationOffers.SingleAsync();
+        Assert.Equal(OfferStatus.Cancelled, after.Status);
+        Assert.NotNull(after.ClosedAt);
+        var msg = Assert.Single(sent.HospitalMessages);
+        Assert.Equal(other.Id, msg.HospitalId);
+        Assert.Equal(offer.Id.ToString(), msg.Data["offerId"]);
+
+        // Nguoi hien thay ro vi sao, va ma nay khong phai ly do benh vien chon duoc.
+        var mine = Assert.Single(await Services.Offers(db, sent).MineAsync(d.UserId));
+        Assert.Equal("Bạn vừa hiến máu ở lần khác", mine.DeclineReasonText);
+        Assert.False(mine.CanCancel);
+        Assert.False(OfferRules.IsValidReason(after.DeclineReason));
+    }
+
+    [Fact]
+    public async Task Nguoi_tu_den_hien_xong_thi_dang_ky_dang_cho_duoc_dong()
+    {
+        using var db = TestDb.Create("bd-close-" + Guid.NewGuid());
+        var here = TestDb.AddHospital(db);
+        var other = TestDb.AddHospital(db);
+        var d = OfferSeed.Donor(db);
+        var someoneElse = OfferSeed.Donor(db, "Nguoi khac");
+        OfferSeed.Offer(db, d, other, OfferStatus.Pending);
+        OfferSeed.Offer(db, someoneElse, other, OfferStatus.Pending);
+        await db.SaveChangesAsync();
+
+        await new CheckInService(db, Qr.Service()).RecordWalkInAsync(Qr.For(d.Id), here.Id, null);
+
+        // Chi dong dang ky cua nguoi vua hien.
+        var left = Assert.Single(await Services.Offers(db, new RecordingNotifier()).InboxAsync(other.Id));
+        Assert.Equal(someoneElse.Id, left.DonorId);
+    }
+
+    // -----------------------------------------------------------------
+    // Quan tri vien khong gan benh vien: van quet duoc nhu truoc khi co ma
+    // ky so - may chu tu tim benh vien ma nguoi hien dang toi.
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task Quan_tri_vien_quet_nguoi_dang_toi_va_nguoi_co_lich_hen()
+    {
+        using var db = TestDb.Create("bd-admin-" + Guid.NewGuid());
+        var h1 = TestDb.AddHospital(db);
+        var h2 = TestDb.AddHospital(db);
+        var coming = OfferSeed.Donor(db, "Dang toi");
+        var booked = OfferSeed.Donor(db, "Co hen");
+        var stranger = OfferSeed.Donor(db, "Tu den");
+        var req = TestDb.AddRequest(db, h2);
+        var call = TestDb.AddCall(db, req, coming, CallResponseStatus.Accepted);
+        var offer = OfferSeed.Offer(db, booked, h1, OfferStatus.Accepted);
+        await db.SaveChangesAsync();
+        var svc = new CheckInService(db, Qr.Service());
+
+        var a = await svc.ScanAsync(Qr.For(coming.Id), hospitalId: null);
+        Assert.Equal(("Arrival", (Guid?)call.Id), (a.Kind, a.Arrival?.CallId));
+        Assert.True(a.Donor.EligibleNow, a.Donor.IneligibleReason);
+
+        var o = await svc.ScanAsync(Qr.For(booked.Id), hospitalId: null);
+        Assert.Equal(("Offer", (Guid?)offer.Id), (o.Kind, o.OfferId));
+
+        // Nguoi tu den: khong biet ghi vao benh vien nao -> noi ro, khong doan.
+        var e = await Assert.ThrowsAsync<ArgumentException>(() =>
+            svc.ScanAsync(Qr.For(stranger.Id), hospitalId: null));
+        Assert.Contains("dieu phoi vien", e.Message);
+    }
 }

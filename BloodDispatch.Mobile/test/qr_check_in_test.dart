@@ -183,6 +183,25 @@ void main() {
       expect(DonorHome.fromJson({'donorId': 'd'}).qrExpiresAt, isNull);
     });
 
+    test('Đồng hồ điện thoại lệch: hạn mã tính theo số giây còn lại', () {
+      // Giờ máy chủ cách giờ điện thoại rất xa (máy ảo): vẫn còn đúng 10 phút.
+      final DateTime before = DateTime.now();
+      final DateTime a = DonorQr.fromJson({
+        'payload': 'BD1.x',
+        'expiresAt': '2020-01-01T00:00:00Z',
+        'expiresInSeconds': 600,
+      }).expiresAt;
+      final DateTime b = DonorHome.fromJson({
+        'donorId': 'd',
+        'qrPayload': 'BD1.y',
+        'qrExpiresAt': '2099-01-01T00:00:00Z',
+        'qrExpiresInSeconds': 600,
+      }).qrExpiresAt!;
+      for (final DateTime t in [a, b]) {
+        expect(t.difference(before).inSeconds, inInclusiveRange(600, 605));
+      }
+    });
+
     test('Ghi nhận: có lịch hẹn thì hoàn tất lịch, tự đến thì gửi lại mã', () async {
       final offers = _FakeOffers();
       final home = _FakeHome();
@@ -361,7 +380,11 @@ void main() {
       final List<WalkInChoice?> results = await open(tester,
           ScanResult(kind: ScanKinds.walkIn, donor: _donor(requests: _requests)));
 
-      await tester.tap(find.text('Không tính vào yêu cầu nào (nhập kho)'));
+      expect(find.text(notCountedHint), findsNothing);
+      await tester.tap(find.text('Không tính vào yêu cầu nào'));
+      await tester.pump();
+      // Máy chủ không tự cộng kho: phải nói rõ, không để hiểu nhầm.
+      expect(find.text(notCountedHint), findsOneWidget);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ghi nhận đã hiến'));
       await tester.pumpAndSettle();
@@ -382,7 +405,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Có lịch hẹn lúc 08:30'), findsOneWidget);
+      expect(find.text('Có lịch hẹn lúc 08:30 22/12'), findsOneWidget);
       expect(find.text('Đã hiến theo lịch hẹn'), findsOneWidget);
       expect(find.textContaining('Mã QR còn hiệu lực'), findsNothing);
     });

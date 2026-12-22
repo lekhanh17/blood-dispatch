@@ -69,8 +69,11 @@ String directContactSms({
   final DateTime d = deadline.toLocal();
   final String hh = d.hour.toString().padLeft(2, '0');
   final String mm = d.minute.toString().padLeft(2, '0');
+  // Kem ngay: han chot co the la sang mai, "truoc 02:00" doc luc toi de hieu nham.
+  final String day = '${d.day.toString().padLeft(2, '0')}/'
+      '${d.month.toString().padLeft(2, '0')}';
   return 'BloodDispatch: $hospitalName cần gấp máu $bloodGroupText trước '
-      '$hh:$mm. Anh/chị mở app BloodDispatch để nhận hoặc từ chối giúp. '
+      '$hh:$mm ngày $day. Anh/chị mở app BloodDispatch để nhận hoặc từ chối giúp. '
       'Cảm ơn anh/chị!';
 }
 

@@ -196,4 +196,11 @@ public sealed class DonorQrDto
 {
     public string Payload { get; set; } = string.Empty;
     public DateTimeOffset ExpiresAt { get; set; }
+
+    /// <summary>
+    /// So giay con hieu luc tinh tu luc tra loi. Ung dung dem theo so nay chu
+    /// khong so ExpiresAt voi dong ho dien thoai (may ao hay may cai gio tay
+    /// co the lech ca chuc phut).
+    /// </summary>
+    public int ExpiresInSeconds { get; set; }
 }

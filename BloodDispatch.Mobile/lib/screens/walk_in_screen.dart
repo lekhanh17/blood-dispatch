@@ -20,6 +20,10 @@ import 'blood_test_widgets.dart';
 // nhan cu, de kiem thu duoc ma khong can mang.
 // =====================================================================
 
+/// He thong KHONG tu cong kho: mau phai xet nghiem dat roi nhan vien moi nhap lo.
+const String notCountedHint = 'Đơn vị này chưa tự cộng vào kho. Khi xét nghiệm '
+    'đạt, thêm lô ở màn Kho máu.';
+
 /// Lua chon khi bam xac nhan: [requestId] null = khong tinh vao yeu cau nao.
 class WalkInChoice {
   const WalkInChoice(this.requestId);
@@ -72,7 +76,7 @@ class _WalkInScreenState extends State<WalkInScreen> {
     final String when = _isOffer
         ? (widget.scan.offerScheduledAt == null
             ? 'Có lịch hẹn hiến tại đây'
-            : 'Có lịch hẹn lúc ${hm.format(widget.scan.offerScheduledAt!.toLocal())}')
+            : 'Có lịch hẹn lúc ${hmdm.format(widget.scan.offerScheduledAt!.toLocal())}')
         : 'Người tự đến — chưa có lời gọi hay lịch hẹn';
 
     return Scaffold(
@@ -170,10 +174,14 @@ class _WalkInScreenState extends State<WalkInScreen> {
               ),
             ),
           ChoicePill(
-            label: 'Không tính vào yêu cầu nào (nhập kho)',
+            label: 'Không tính vào yêu cầu nào',
             selected: _requestId == null,
             onTap: () => setState(() => _requestId = null),
           ),
+          if (_requestId == null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(notCountedHint, style: AppText.captionSm),
+          ],
           if (!_isOffer && widget.scan.qrExpiresAt != null) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(

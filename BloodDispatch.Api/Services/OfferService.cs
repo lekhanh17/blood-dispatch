@@ -79,8 +79,16 @@ public static class OfferRules
     public static string NormalizeReason(string code) =>
         DeclineReasons.First(r => string.Equals(r.Code, code.Trim(), StringComparison.OrdinalIgnoreCase)).Code;
 
+    /// <summary>
+    /// He thong tu dong: nguoi hien vua hien o lan khac nen chua du gian cach
+    /// cho lich nay. Khong nam trong DeclineReasons - benh vien khong chon duoc.
+    /// </summary>
+    public const string AlreadyDonated = "AlreadyDonated";
+
     public static string? DescribeReason(string? code) =>
-        code is null ? null : DeclineReasons.FirstOrDefault(r => r.Code == code)?.Text ?? code;
+        code is null ? null
+        : code == AlreadyDonated ? "Bạn vừa hiến máu ở lần khác"
+        : DeclineReasons.FirstOrDefault(r => r.Code == code)?.Text ?? code;
 
     /// <summary>
     /// Dang ky con "song" (chan dang ky moi, va Accepted thi chan bo giai goi
@@ -618,6 +626,35 @@ public sealed class OfferService
     }
 
     /// <summary>
+    /// Nguoi hien vua hien xong (loi goi khan / tu den): dong dang ky con mo
+    /// ma ngay hen roi vao thoi gian phai nghi, khong thi no treo o hop thu
+    /// benh vien va ho van cho mot nguoi khong hien duoc. Goi SAU khi da cap
+    /// nhat LastDonationDate, TRUOC SaveChanges (cung mot giao dich voi lan
+    /// hien). Tra ve cac lich DA HEN vua dong, de bao benh vien do.
+    /// </summary>
+    public static async Task<List<DonationOffer>> CloseAfterDonationAsync(
+        AppDbContext db, Donor donor, DateTimeOffset now, CancellationToken ct)
+    {
+        var next = NextEligibleDate(donor);
+        var open = (await db.DonationOffers
+                .Where(o => o.DonorId == donor.Id
+                         && (o.Status == OfferStatus.Pending || o.Status == OfferStatus.Accepted))
+                .ToListAsync(ct))
+            .Where(o => next > o.PreferredDate)
+            .ToList();
+
+        var booked = open.Where(o => o.Status == OfferStatus.Accepted
+                                  && OfferRules.IsActive(o.Status, o.WindowEnd, now)).ToList();
+        foreach (var o in open)
+        {
+            o.Status = OfferStatus.Cancelled;
+            o.DeclineReason = OfferRules.AlreadyDonated;
+            o.ClosedAt = now;
+        }
+        return booked;
+    }
+
+    /// <summary>
     /// Don dep dinh ky (ExpiryCleanupService): Pending qua khung gio -> Expired.
     /// Mot cau UPDATE tren may chu; phan doc da tu coi la het han roi.
     /// </summary>
@@ -678,7 +715,7 @@ public sealed class OfferService
 
     // ---- Thong bao chay nen: Firebase cham / loi khong lam hong thao tac ----
 
-    private static IReadOnlyDictionary<string, string> Data(Guid offerId) =>
+    internal static IReadOnlyDictionary<string, string> Data(Guid offerId) =>
         new Dictionary<string, string> { ["type"] = "offer", ["offerId"] = offerId.ToString() };
 
     private void QueueHospital(Guid hospitalId, string title, string body, Guid offerId) =>

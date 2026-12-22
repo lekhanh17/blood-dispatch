@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using BloodDispatch.Api.Dtos;
 using BloodDispatch.Domain.Entities;
@@ -31,6 +32,9 @@ namespace BloodDispatch.Api.Services;
 
 public sealed class DispatchService
 {
+    // Moi yeu cau mau mot khoa: xem RespondAsync (nhieu nguoi dong y cung luc).
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> AcceptLocks = new();
+
     private readonly AppDbContext _db;
     private readonly DispatchSolver _solver;
     private readonly SolverTuning _tuning;
@@ -807,45 +811,64 @@ public sealed class DispatchService
             return await GetRequestAsync(request.Id, ct);
         }
 
-        // Nguoi hien vua hien theo duong khac (lich hen / tu den) sau khi loi
-        // goi nay duoc gui: khong nhan nua, tranh den benh vien roi bi tu choi.
-        if (await DonatedSinceAsync(call, ct))
+        // Dem "da du nguoi chua" roi moi ghi la hai buoc: nhieu nguoi bam Dong y
+        // cung luc se cung dem thay con thieu va cung duoc nhan, keo thua nguoi
+        // den benh vien. Vi vay moi yeu cau chi xu ly mot luot dong y mot luc
+        // (khoa trong mot may chu, giong CheckInService).
+        var gate = AcceptLocks.GetOrAdd(request.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
         {
-            call.ResponseStatus = CallResponseStatus.Expired;
-            await SaveCallStatusAsync(ct);
-            throw new InvalidOperationException("Ban vua hien mau xong nen chua the hien tiep. Cam on ban!");
+            // Trong luc cho luot, nguoi khac co the da lam du nguoi / dong yeu cau.
+            await _db.Entry(call).ReloadAsync(ct);
+            await _db.Entry(request).ReloadAsync(ct);
+            if (call.ResponseStatus != CallResponseStatus.Pending || request.Status != RequestStatus.Open)
+                throw new InvalidOperationException("Da co du nguoi nhan loi cho ca nay. Cam on ban!");
+
+            // Nguoi hien vua hien theo duong khac (lich hen / tu den) sau khi loi
+            // goi nay duoc gui: khong nhan nua, tranh den benh vien roi bi tu choi.
+            if (await DonatedSinceAsync(call, ct))
+            {
+                call.ResponseStatus = CallResponseStatus.Expired;
+                await SaveCallStatusAsync(ct);
+                throw new InvalidOperationException("Ban vua hien mau xong nen chua the hien tiep. Cam on ban!");
+            }
+
+            // So don vi da "co nguoi lo": da hien that + dang tren duong den
+            int onTheWay = await CountOnTheWayAsync(request.Id, ct);
+            int covered = request.UnitsFulfilled + onTheWay;
+
+            // Du nguoi nhan loi roi thi khong nhan them, tranh nhieu nguoi
+            // cung den ma benh vien chi can mot vai don vi.
+            if (covered >= request.UnitsNeeded)
+            {
+                call.ResponseStatus = CallResponseStatus.Expired;
+                await SaveCallStatusAsync(ct);
+                throw new InvalidOperationException(
+                    "Da co du nguoi nhan loi cho ca nay. Cam on ban!");
+            }
+
+            call.ResponseStatus = CallResponseStatus.Accepted;
+            call.RespondedAt = now;
+
+            bool nowCovered = covered + 1 >= request.UnitsNeeded;
+
+            // Ghi phan hoi va (neu da du nguoi) huy cac loi goi con cho trong
+            // MOT giao dich. ExecuteUpdateAsync chay thang xuong database,
+            // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
+            await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+            {
+                await SaveCallStatusAsync(ct);
+
+                if (nowCovered)
+                    await ExpireOtherPendingAsync(request.Id, call.Id, ct);
+
+                await tx.CommitAsync(ct);
+            }
         }
-
-        // So don vi da "co nguoi lo": da hien that + dang tren duong den
-        int onTheWay = await CountOnTheWayAsync(request.Id, ct);
-        int covered = request.UnitsFulfilled + onTheWay;
-
-        // Du nguoi nhan loi roi thi khong nhan them, tranh nhieu nguoi
-        // cung den ma benh vien chi can mot vai don vi.
-        if (covered >= request.UnitsNeeded)
+        finally
         {
-            call.ResponseStatus = CallResponseStatus.Expired;
-            await SaveCallStatusAsync(ct);
-            throw new InvalidOperationException(
-                "Da co du nguoi nhan loi cho ca nay. Cam on ban!");
-        }
-
-        call.ResponseStatus = CallResponseStatus.Accepted;
-        call.RespondedAt = now;
-
-        bool nowCovered = covered + 1 >= request.UnitsNeeded;
-
-        // Ghi phan hoi va (neu da du nguoi) huy cac loi goi con cho trong
-        // MOT giao dich. ExecuteUpdateAsync chay thang xuong database,
-        // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
-        {
-            await SaveCallStatusAsync(ct);
-
-            if (nowCovered)
-                await ExpireOtherPendingAsync(request.Id, call.Id, ct);
-
-            await tx.CommitAsync(ct);
+            gate.Release();
         }
 
         return await GetRequestAsync(request.Id, ct);
@@ -886,6 +909,9 @@ public sealed class DispatchService
         donor.LastDonationComponent = request.Component;
         donor.UpdatedAt = now;
 
+        // Lich hen / dang ky con mo cua nguoi nay khong dung duoc nua (tinh nang C).
+        var bookedElsewhere = await OfferService.CloseAfterDonationAsync(_db, donor, now, ct);
+
         bool justFulfilled = false;
         if (request.Status == RequestStatus.Open && request.UnitsFulfilled >= request.UnitsNeeded)
         {
@@ -903,6 +929,15 @@ public sealed class DispatchService
                 await ExpireOtherPendingAsync(request.Id, call.Id, ct);
 
             await tx.CommitAsync(ct);
+        }
+
+        // Benh vien dang giu cho cho nguoi nay: bao de khong ngoi doi.
+        foreach (var o in bookedElsewhere)
+        {
+            string body = $"Nhóm {BloodTestService.Format(donor.BloodGroup, donor.RhFactor)}, "
+                        + $"hẹn {o.ScheduledAt?.ToLocalTime():HH:mm dd/MM} - người hiến vừa hiến máu theo lời gọi khẩn.";
+            RunInBackground(request.Id, (_, notifier, _) => notifier.NotifyHospitalAsync(
+                o.HospitalId, "Lịch hẹn hiến máu đã đóng", body, OfferService.Data(o.Id), CancellationToken.None));
         }
 
         return await GetRequestAsync(request.Id, ct);

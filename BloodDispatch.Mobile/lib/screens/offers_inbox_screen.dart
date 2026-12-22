@@ -10,6 +10,7 @@ import '../providers/dispatcher_home_provider.dart';
 import '../providers/offer_provider.dart';
 import '../providers/request_provider.dart';
 import 'blood_test_widgets.dart';
+import 'walk_in_screen.dart' show notCountedHint;
 
 // =====================================================================
 // TINH NANG C - HOP THU "NGUOI HIEN DANG KY" CUA BENH VIEN
@@ -553,10 +554,14 @@ class _CompleteSheetState extends State<_CompleteSheet> {
               ),
             ),
           ChoicePill(
-            label: 'Không tính vào yêu cầu nào (nhập kho)',
+            label: 'Không tính vào yêu cầu nào',
             selected: _requestId == null,
             onTap: () => setState(() => _requestId = null),
           ),
+          if (_requestId == null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(notCountedHint, style: AppText.captionSm),
+          ],
         ],
       ),
     );

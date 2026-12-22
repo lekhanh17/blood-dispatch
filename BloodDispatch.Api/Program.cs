@@ -135,6 +135,7 @@ builder.Services.AddSingleton(tuning);
 builder.Services.AddScoped<DispatchService>();
 builder.Services.AddScoped<ArrivalPrepService>();
 builder.Services.AddScoped<BloodTestService>();
+builder.Services.AddScoped<OfferService>();
 builder.Services.AddScoped<TokenService>();
 
 // --- Thong bao day ---

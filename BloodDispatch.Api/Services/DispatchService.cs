@@ -259,6 +259,15 @@ public sealed class DispatchService
                 .ToListAsync(ct))
             .ToHashSet();
 
+        // Tinh nang C: nguoi da duoc benh vien nhan lich hien (chua toi / dang
+        // trong khung gio) cung la "ban" - goi ho di ca khac thi lich hen hong,
+        // va hien xong ho vao gian cach 84 ngay.
+        busySet.UnionWith(await _db.DonationOffers
+            .Where(o => o.Status == OfferStatus.Accepted && o.WindowEnd > now)
+            .Select(o => o.DonorId)
+            .Distinct()
+            .ToListAsync(ct));
+
         // So nguoi PHU HOP nhom mau bi loai vi dang ban - hien cho dieu phoi
         // vien biet vi sao it ung vien (khong dem nguoi khac nhom: ho von
         // khong duoc goi cho ca nay).
@@ -413,7 +422,7 @@ public sealed class DispatchService
                 EscalationLevel = Ladder[^1].Level,
                 EscalationText = "Da mo rong toi da",
                 Message = stockNote + (busyCompatible > 0
-                    ? $"Khong con nguoi hien nao trong ban kinh 50 km: {busyCompatible} nguoi phu hop dang co loi goi o ca khac."
+                    ? $"Khong con nguoi hien nao trong ban kinh 50 km: {busyCompatible} nguoi phu hop dang co loi goi o ca khac hoac da hen hien mau."
                     : "Khong co nguoi hien nao trong ban kinh 50 km."),
                 ExclusionBreakdown = WithBusy(new List<ExclusionDto>(), busyCompatible),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct)
@@ -1183,7 +1192,7 @@ public sealed class DispatchService
             breakdown.Add(new ExclusionDto
             {
                 Reason = BusyReason,
-                ReasonText = "Dang co loi goi o ca khac (dang den hoac cho tra loi)",
+                ReasonText = "Dang co loi goi o ca khac (dang den hoac cho tra loi) hoac da hen hien mau",
                 Count = busyCount
             });
         return breakdown;

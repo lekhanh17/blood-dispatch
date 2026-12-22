@@ -23,6 +23,10 @@ class DispatcherHome {
   /// Benh vien du du lieu de du bao chua.
   final bool supplyForecastReady;
 
+  /// Tinh nang C: dang ky hien cho xac nhan / lich da hen.
+  final int pendingOffers;
+  final int upcomingOffers;
+
   const DispatcherHome({
     required this.hospitalId,
     required this.hospitalName,
@@ -32,6 +36,8 @@ class DispatcherHome {
     required this.lowStockUnits,
     this.supplyAlerts = const <SupplyAlert>[],
     this.supplyForecastReady = false,
+    this.pendingOffers = 0,
+    this.upcomingOffers = 0,
   });
 
   factory DispatcherHome.fromJson(Map<String, dynamic> j) => DispatcherHome(
@@ -50,6 +56,8 @@ class DispatcherHome {
             .map((e) => SupplyAlert.fromJson(e as Map<String, dynamic>))
             .toList(),
         supplyForecastReady: (j['supplyForecastReady'] ?? false) as bool,
+        pendingOffers: (j['pendingOffers'] ?? 0) as int,
+        upcomingOffers: (j['upcomingOffers'] ?? 0) as int,
       );
 }
 

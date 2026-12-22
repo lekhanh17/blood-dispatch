@@ -318,3 +318,49 @@ public class DecisionLog
 
     public CallRound CallRound { get; set; } = null!;
 }
+/// <summary>
+/// Tinh nang C - nguoi hien CHU DONG dang ky hien tai mot benh vien (thuong
+/// la benh vien dang thieu nhom mau cua ho). Benh vien xac nhan gio hen,
+/// tu choi, roi danh dau da hien / khong den.
+/// </summary>
+public class DonationOffer
+{
+    public Guid Id { get; set; }
+    public Guid DonorId { get; set; }
+    public Guid HospitalId { get; set; }
+
+    /// <summary>Ngay va khung gio nguoi hien chon.</summary>
+    public DateOnly PreferredDate { get; set; }
+    public OfferSlot Slot { get; set; }
+
+    /// <summary>
+    /// Khung gio tinh ra luc tao (gio dia phuong cua may chu). Luu san de
+    /// tac vu don dep loc thang bang SQL: qua WindowEnd ma van Pending -> Expired.
+    /// </summary>
+    public DateTimeOffset WindowStart { get; set; }
+    public DateTimeOffset WindowEnd { get; set; }
+
+    public OfferStatus Status { get; set; } = OfferStatus.Pending;
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Gio hen benh vien chot (Accepted).</summary>
+    public DateTimeOffset? ScheduledAt { get; set; }
+
+    public DateTimeOffset? RespondedAt { get; set; }
+    public Guid? RespondedByUserId { get; set; }
+
+    /// <summary>Ma ly do tu choi (OfferRules.DeclineReasons).</summary>
+    public string? DeclineReason { get; set; }
+
+    /// <summary>Luc ket thuc (Declined / Cancelled / Completed / NoShow / Expired).</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>Lan hien duoc tao khi Completed.</summary>
+    public Guid? DonationId { get; set; }
+
+    /// <summary>Yeu cau mau ma don vi nay duoc tinh vao (neu co).</summary>
+    public Guid? BloodRequestId { get; set; }
+
+    public Donor Donor { get; set; } = null!;
+    public Hospital Hospital { get; set; } = null!;
+}

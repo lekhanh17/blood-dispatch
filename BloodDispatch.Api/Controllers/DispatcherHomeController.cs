@@ -212,8 +212,20 @@ public sealed class DispatcherHomeController : ControllerBase
                 .ToList();
         }
 
+        // Tinh nang C: dang ky hien dang cho xac nhan / da hen chua xong.
+        var nowOffers = DateTimeOffset.Now;
+        var offerRows = await _db.DonationOffers
+            .Where(o => (hid == null || o.HospitalId == hid)
+                     && (o.Status == OfferStatus.Pending || o.Status == OfferStatus.Accepted))
+            .Select(o => new { o.Status, o.WindowEnd })
+            .ToListAsync(ct);
+
         return Ok(new DispatcherHomeDto
         {
+            PendingOffers = offerRows.Count(o =>
+                OfferRules.Effective(o.Status, o.WindowEnd, nowOffers) == OfferStatus.Pending),
+            UpcomingOffers = offerRows.Count(o =>
+                o.Status == OfferStatus.Accepted && OfferRules.IsActive(o.Status, o.WindowEnd, nowOffers)),
             HospitalId = hid,
             HospitalName = hospitalName,
             Stats = stats,

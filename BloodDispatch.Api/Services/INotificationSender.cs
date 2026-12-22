@@ -27,6 +27,32 @@ public interface INotificationSender
     /// </summary>
     Task NotifyDispatchersAsync(
         BloodRequest request, string title, string body, CancellationToken ct = default);
+
+    /// <summary>
+    /// Bao dieu phoi vien cua MOT benh vien, khong gan voi yeu cau mau nao
+    /// (tinh nang C: nguoi hien vua dang ky / huy lich hien). [data] di kem
+    /// de app mo dung man hinh khi bam vao.
+    /// </summary>
+    Task NotifyHospitalAsync(
+        Guid hospitalId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default);
+
+    /// <summary>Bao rieng mot nguoi hien (tinh nang C: benh vien nhan / tu choi lich).</summary>
+    Task NotifyDonorAsync(
+        Guid donorId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default);
+}
+
+/// <summary>Token thiet bi cua mot nguoi hien (theo ma Donors).</summary>
+internal static class DonorDevices
+{
+    public static Task<List<string>> TokensAsync(AppDbContext db, Guid donorId, CancellationToken ct)
+        => (from d in db.Donors
+            where d.Id == donorId
+            join dv in db.Devices on d.UserId equals dv.UserId
+            select dv.FcmToken)
+           .Distinct()
+           .ToListAsync(ct);
 }
 
 /// <summary>
@@ -96,5 +122,25 @@ public sealed class ConsoleNotificationSender : INotificationSender
         _logger.LogInformation(
             "Bao dieu phoi vien yeu cau {RequestId} ({TokenCount} thiet bi): {Title} - {Body}",
             request.Id, tokens.Count, title, body);
+    }
+
+    public async Task NotifyHospitalAsync(
+        Guid hospitalId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default)
+    {
+        var tokens = await DispatcherDevices.TokensForHospitalAsync(_db, hospitalId, ct);
+        _logger.LogInformation(
+            "Bao dieu phoi vien benh vien {HospitalId} ({TokenCount} thiet bi): {Title} - {Body}",
+            hospitalId, tokens.Count, title, body);
+    }
+
+    public async Task NotifyDonorAsync(
+        Guid donorId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default)
+    {
+        var tokens = await DonorDevices.TokensAsync(_db, donorId, ct);
+        _logger.LogInformation(
+            "Bao nguoi hien {DonorId} ({TokenCount} thiet bi): {Title} - {Body}",
+            donorId, tokens.Count, title, body);
     }
 }

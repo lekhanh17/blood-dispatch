@@ -30,6 +30,12 @@ public sealed class DispatcherHomeDto
 
     /// <summary>Benh vien du du lieu de du bao chua (muc 6.8).</summary>
     public bool SupplyForecastReady { get; set; }
+
+    /// <summary>Tinh nang C: dang ky hien dang cho benh vien xac nhan.</summary>
+    public int PendingOffers { get; set; }
+
+    /// <summary>Tinh nang C: lich hien da hen, chua toi / dang trong khung gio.</summary>
+    public int UpcomingOffers { get; set; }
 }
 
 /// <summary>Mot canh bao sap thieu mau (muc 6.8).</summary>

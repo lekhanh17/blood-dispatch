@@ -15,6 +15,7 @@ import 'ai_performance_screen.dart';
 import 'arrival_check_in_screen.dart';
 import 'create_request_screen.dart';
 import 'inventory_screen.dart';
+import 'offers_inbox_screen.dart';
 import 'qr_scan_screen.dart';
 import 'request_detail_screen.dart';
 
@@ -118,6 +119,17 @@ class DispatcherDashboardScreen extends ConsumerWidget {
                   onInventory: () => _openInventory(context, ref),
                   onScan: () => _scan(context, ref),
                   onRequests: onOpenRequests,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                // Tinh nang C: nguoi hien chu dong dang ky hien.
+                OffersTile(
+                  pending: h.pendingOffers,
+                  upcoming: h.upcomingOffers,
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(
+                        builder: (_) => const OffersInboxScreen(),
+                      ))
+                      .then((_) => ref.invalidate(dispatcherHomeProvider)),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _AiPerformanceTile(
@@ -392,6 +404,65 @@ class _ShortcutTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: AppText.captionMd.copyWith(fontWeight: FontWeight.w700),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// O mo hop thu "Nguoi hien dang ky" (tinh nang C)
+// =====================================================================
+class OffersTile extends StatelessWidget {
+  const OffersTile({
+    super.key,
+    required this.pending,
+    required this.upcoming,
+    required this.onTap,
+  });
+
+  final int pending;
+  final int upcoming;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final String sub = pending == 0 && upcoming == 0
+        ? 'Chưa có đăng ký mới'
+        : [
+            if (pending > 0) '$pending chờ xác nhận',
+            if (upcoming > 0) '$upcoming lịch đã hẹn',
+          ].join(' · ');
+
+    return Pressable(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        children: [
+          const Icon(Icons.event_available_outlined, color: AppColors.primary),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Người hiến đăng ký', style: AppText.bodyStrong),
+                Text(sub, style: AppText.captionSm),
+              ],
+            ),
+          ),
+          if (pending > 0) ...[
+            Semantics(
+              label: '$pending đăng ký chờ xác nhận',
+              excludeSemantics: true,
+              child: Pill(
+                text: '$pending',
+                background: AppColors.ink,
+                foreground: AppColors.onDark,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          const Icon(Icons.chevron_right, color: AppColors.mute),
         ],
       ),
     );

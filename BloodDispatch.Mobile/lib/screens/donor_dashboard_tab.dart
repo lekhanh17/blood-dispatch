@@ -7,10 +7,13 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../models/donor_home.dart';
+import '../models/offer.dart';
 import '../providers/donor_provider.dart';
+import '../providers/offer_provider.dart';
 import 'donor_banners.dart';
 import 'donation_rules_screen.dart';
 import 'donor_card_screen.dart';
+import 'offer_widgets.dart';
 
 // =====================================================================
 // THE "TRANG CHU" CUA NGUOI HIEN
@@ -62,7 +65,24 @@ class _DonorDashboardTabState extends ConsumerState<DonorDashboardTab> {
     );
   }
 
+  /// Tinh nang C: dang ky hien tai benh vien dang thieu mau.
+  Future<void> _offer(HospitalShortage s) async {
+    final MyOffer? o = await showOfferSheet(
+      context,
+      hospitalId: s.hospitalId,
+      hospitalName: s.hospitalName,
+    );
+    ref.invalidate(offerEligibilityProvider);
+    if (o == null || !mounted) return;
+    ref.invalidate(myOffersProvider);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Đã gửi đăng ký tới ${o.hospitalName}. '
+          'Bệnh viện sẽ xác nhận giờ hẹn.'),
+    ));
+  }
+
   Future<void> _reload() async {
+    ref.invalidate(myOffersProvider);
     ref.invalidate(donorProfileProvider);
     try {
       await ref.refresh(donorHomeProvider.future);
@@ -137,9 +157,11 @@ class _DonorDashboardTabState extends ConsumerState<DonorDashboardTab> {
             ),
           ),
           const SizedBox(height: AppSpacing.xxl),
+          // Tinh nang C: an khi chua dang ky lan nao
+          const MyOffersSection(),
           KeyedSubtree(
             key: _shortageKey,
-            child: _ShortageSection(home: h, profile: p),
+            child: _ShortageSection(home: h, profile: p, onOffer: _offer),
           ),
           const SizedBox(height: AppSpacing.xxl),
           KeyedSubtree(
@@ -364,10 +386,15 @@ class _ActionTile extends StatelessWidget {
 // 3. DANG CAN MAU GAN BAN
 // =====================================================================
 class _ShortageSection extends StatelessWidget {
-  const _ShortageSection({required this.home, required this.profile});
+  const _ShortageSection({
+    required this.home,
+    required this.profile,
+    required this.onOffer,
+  });
 
   final DonorHome home;
   final DonorProfile profile;
+  final ValueChanged<HospitalShortage> onOffer;
 
   @override
   Widget build(BuildContext context) {
@@ -393,7 +420,7 @@ class _ShortageSection extends StatelessWidget {
           for (final HospitalShortage s in list)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: _ShortageCard(shortage: s),
+              child: _ShortageCard(shortage: s, onOffer: () => onOffer(s)),
             ),
           if (!profile.eligibleNow)
             Padding(
@@ -411,9 +438,10 @@ class _ShortageSection extends StatelessWidget {
 }
 
 class _ShortageCard extends StatelessWidget {
-  const _ShortageCard({required this.shortage});
+  const _ShortageCard({required this.shortage, required this.onOffer});
 
   final HospitalShortage shortage;
+  final VoidCallback onOffer;
 
   @override
   Widget build(BuildContext context) {
@@ -429,36 +457,50 @@ class _ShortageCard extends StatelessWidget {
           width: 1.5,
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          BloodBadge(s.bloodGroupText),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.hospitalName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.bodyStrong,
+          Row(
+            children: [
+              BloodBadge(s.bloodGroupText),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.hospitalName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyStrong,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      s.summary,
+                      style: AppText.captionSm.copyWith(
+                        color: s.urgent ? AppColors.primary : AppColors.mute,
+                        fontWeight: s.urgent ? FontWeight.w700 : null,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  s.summary,
-                  style: AppText.captionSm.copyWith(
-                    color: s.urgent ? AppColors.primary : AppColors.mute,
-                    fontWeight: s.urgent ? FontWeight.w700 : null,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Pill(
+                icon: Icons.place_outlined,
+                text: '${s.distanceKm.toStringAsFixed(1)} km',
+                background: AppColors.canvas,
+              ),
+            ],
           ),
-          const SizedBox(width: AppSpacing.sm),
-          Pill(
-            icon: Icons.place_outlined,
-            text: '${s.distanceKm.toStringAsFixed(1)} km',
-            background: AppColors.canvas,
+          const SizedBox(height: AppSpacing.sm),
+          // Tinh nang C: nguoi hien chu dong hen lich hien tai day.
+          AppButton(
+            label: 'Đăng ký hiến tại đây',
+            icon: Icons.event_available_outlined,
+            variant: AppButtonVariant.secondary,
+            expand: true,
+            onPressed: onOffer,
           ),
         ],
       ),

@@ -243,11 +243,12 @@ class DispatcherDashboardScreen extends ConsumerWidget {
             ? null
             : SnackBarAction(
                 label: 'Ghi nhóm máu',
-                onPressed: () => showBloodTestSheet(
+                onPressed: () => recordBloodTest(
                   context,
                   donationId: donationId,
                   donorName: s.donor.name,
                   currentGroupText: s.donor.bloodGroupText,
+                  onSaved: () => _refresh(ref),
                 ),
               ),
       ));

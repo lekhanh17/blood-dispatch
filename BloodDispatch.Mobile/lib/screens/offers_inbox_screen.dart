@@ -6,7 +6,6 @@ import '../core/contact_launcher.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/offer.dart';
-import '../providers/blood_test_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/offer_provider.dart';
 import '../providers/request_provider.dart';
@@ -162,18 +161,13 @@ class _OffersInboxScreenState extends ConsumerState<OffersInboxScreen> {
     });
   }
 
-  Future<void> _bloodTest(InboxOffer o) async {
-    final BloodTestResult? r = await showBloodTestSheet(
-      context,
-      donationId: o.donationId!,
-      donorName: o.donorName,
-      currentGroupText: o.bloodGroupText,
-    );
-    if (r == null || !mounted) return;
-    _refreshAll();
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(bloodTestOutcomeText(r))));
-  }
+  Future<void> _bloodTest(InboxOffer o) => recordBloodTest(
+        context,
+        donationId: o.donationId!,
+        donorName: o.donorName,
+        currentGroupText: o.bloodGroupText,
+        onSaved: _refreshAll,
+      );
 
   Future<void> _call(InboxOffer o) async {
     final bool opened = await ref

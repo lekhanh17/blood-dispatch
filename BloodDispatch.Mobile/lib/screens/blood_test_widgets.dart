@@ -106,6 +106,51 @@ Future<BloodTestResult?> showBloodTestSheet(
       ),
     );
 
+/// Mo bang ghi ket qua roi BAO ket qua - dung chung cho moi noi co nut
+/// "Ghi nhom mau", de khong noi nao bo sot canh bao don vi bi tru.
+Future<void> recordBloodTest(
+  BuildContext context, {
+  required String donationId,
+  required String donorName,
+  required String currentGroupText,
+  String? requestGroupText,
+  required VoidCallback onSaved,
+}) async {
+  // Nut nam tren SnackBar: man hinh goi co the da dong khi bam.
+  if (!context.mounted) return;
+  final BloodTestResult? r = await showBloodTestSheet(
+    context,
+    donationId: donationId,
+    donorName: donorName,
+    currentGroupText: currentGroupText,
+  );
+  if (r == null || !context.mounted) return;
+
+  onSaved();
+  final String text =
+      bloodTestOutcomeText(r, requestGroupText: requestGroupText);
+
+  if (!r.excludedFromRequest) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    return;
+  }
+  // Thay doi so don vi va co the mo lai yeu cau: phai bao ro, khong de
+  // trong mot snackbar tu tat.
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext ctx) => AlertDialog(
+      title: const Text('Đơn vị không dùng được cho yêu cầu này'),
+      content: Text(text),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Đã hiểu'),
+        ),
+      ],
+    ),
+  );
+}
+
 class BloodTestSheet extends ConsumerStatefulWidget {
   const BloodTestSheet({
     super.key,
@@ -322,39 +367,15 @@ class DonatedCard extends ConsumerWidget {
   final BloodRequestModel request;
   final List<CallItem> calls;
 
-  Future<void> _record(BuildContext context, WidgetRef ref, CallItem c) async {
-    final BloodTestResult? r = await showBloodTestSheet(
-      context,
-      donationId: c.donationId!,
-      donorName: c.nameToShow,
-      currentGroupText: c.bloodGroupText,
-    );
-    if (r == null || !context.mounted) return;
-
-    ref.invalidate(requestDetailProvider(requestId));
-    final String text =
-        bloodTestOutcomeText(r, requestGroupText: request.bloodGroupText);
-
-    if (r.excludedFromRequest) {
-      // Thay doi so don vi va co the mo lai yeu cau: phai bao ro, khong
-      // de trong mot snackbar tu tat.
-      await showDialog<void>(
-        context: context,
-        builder: (BuildContext ctx) => AlertDialog(
-          title: const Text('Đơn vị không dùng được cho yêu cầu này'),
-          content: Text(text),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Đã hiểu'),
-            ),
-          ],
-        ),
+  Future<void> _record(BuildContext context, WidgetRef ref, CallItem c) =>
+      recordBloodTest(
+        context,
+        donationId: c.donationId!,
+        donorName: c.nameToShow,
+        currentGroupText: c.bloodGroupText,
+        requestGroupText: request.bloodGroupText,
+        onSaved: () => ref.invalidate(requestDetailProvider(requestId)),
       );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

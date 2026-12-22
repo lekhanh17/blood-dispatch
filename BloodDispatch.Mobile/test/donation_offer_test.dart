@@ -7,6 +7,7 @@
 
 import 'package:blooddispatch_app/models/dispatcher_home.dart';
 import 'package:blooddispatch_app/models/offer.dart';
+import 'package:blooddispatch_app/providers/blood_test_provider.dart';
 import 'package:blooddispatch_app/providers/offer_provider.dart';
 import 'package:blooddispatch_app/screens/dispatcher_dashboard_screen.dart';
 import 'package:blooddispatch_app/screens/offer_widgets.dart';
@@ -76,6 +77,21 @@ class _FakeRepo extends OfferRepository {
     log.add('noshow:$offerId');
     return OfferActionResult(id: offerId, status: 'NoShow');
   }
+}
+
+class _WrongGroupRepo extends BloodTestRepository {
+  @override
+  Future<BloodTestResult> record(
+          String donationId, String bloodGroup, String rhFactor) async =>
+      const BloodTestResult(
+        donationId: 'don-1',
+        declaredBloodGroupText: 'O+',
+        testedBloodGroupText: 'A+',
+        matched: false,
+        excludedFromRequest: true,
+        requestReopened: true,
+        requestStatus: 'Open',
+      );
 }
 
 MyOffer _mine({
@@ -499,6 +515,7 @@ void main() {
         overrides: [
           offerRepositoryProvider.overrideWithValue(repo),
           offersInboxProvider.overrideWith((ref) async => list),
+          bloodTestRepositoryProvider.overrideWithValue(_WrongGroupRepo()),
           offerDeclineReasonsProvider.overrideWith((ref) async => const [
                 OfferDeclineReason(code: 'EnoughStock', text: 'Bệnh viện đã đủ máu nhóm này'),
                 OfferDeclineReason(code: 'Other', text: 'Lý do khác'),
@@ -526,6 +543,19 @@ void main() {
       expect(find.text('Ghi nhóm máu xét nghiệm'), findsOneWidget);
       expect(find.textContaining('30 tuổi · đã hiến 2 lần · 0901234567'),
           findsNWidgets(3));
+    });
+
+    testWidgets('Ghi nhóm máu sai nhóm từ hộp thư: cảnh báo bằng hộp thoại',
+        (WidgetTester tester) async {
+      await openInbox(tester, _FakeRepo(), [
+        _inbox(id: 'c', status: OfferStatuses.completed, donationId: 'don-1'),
+      ]);
+      await tester.tap(find.text('Ghi nhóm máu xét nghiệm'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu kết quả'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('mở lại'), findsOneWidget);
     });
 
     testWidgets('Hộp thư trống thì có hướng dẫn', (WidgetTester tester) async {

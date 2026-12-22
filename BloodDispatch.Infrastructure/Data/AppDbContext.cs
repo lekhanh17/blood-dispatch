@@ -117,8 +117,17 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.Property(o => o.Status).IsConcurrencyToken();
         });
 
+        // Bon duong cung ghi "da hien" cho mot nguoi (loi goi, lich hen, nguoi
+        // tu den, hai may chu): lenh sau thay ngay hien da doi thi that bai,
+        // khong tao lan hien thu hai. Khong doi cot, chi doi cau UPDATE.
+        b.Entity<Donor>().Property(d => d.LastDonationDate).IsConcurrencyToken();
+
         b.Entity<BloodRequest>(e =>
         {
+            // So don vi duoc cong / tru theo kieu doc-roi-ghi o nhieu noi: hai
+            // nguoi bam cung luc thi lenh sau bao 409 thay vi lam mat mot don vi.
+            e.Property(r => r.UnitsFulfilled).IsConcurrencyToken();
+
             e.HasIndex(r => new { r.Status, r.Deadline });
             e.HasOne(r => r.Hospital).WithMany(h => h.BloodRequests)
              .HasForeignKey(r => r.HospitalId).OnDelete(DeleteBehavior.Restrict);

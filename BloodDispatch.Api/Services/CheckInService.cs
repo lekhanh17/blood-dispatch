@@ -180,7 +180,23 @@ public sealed class CheckInService
 
             var request = await WholeBloodDonation.LoadTargetAsync(_db, bloodRequestId, hospitalId, donor, ct);
             var donation = WholeBloodDonation.Record(_db, donor, hospitalId, request, now);
-            await _db.SaveChangesAsync(ct);
+
+            // Nguoi nhan loi nhung den khi ca da du mau: ghi nhu nguoi tu den,
+            // va dong loi goi cu de ho khong con bi tinh la "dang den".
+            var closedCalls = await _db.Calls
+                .Where(c => c.DonorId == donorId && c.ResponseStatus == CallResponseStatus.Accepted
+                         && c.CallRound.BloodRequest.Status != RequestStatus.Open)
+                .ToListAsync(ct);
+            foreach (var c in closedCalls) c.ResponseStatus = CallResponseStatus.RequestClosed;
+
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
+            {
+                throw new InvalidOperationException("Du lieu vua thay doi o may khac, hay quet lai ma QR.");
+            }
 
             return new WalkInResultDto
             {
@@ -208,6 +224,7 @@ public sealed class CheckInService
         bool elsewhere = await _db.Calls.AnyAsync(c =>
             c.DonorId == donor.Id
             && c.ResponseStatus == CallResponseStatus.Accepted
+            && c.CallRound.BloodRequest.Status == RequestStatus.Open
             && c.CallRound.BloodRequest.HospitalId != hospitalId, ct);
         if (elsewhere) return "Nguoi hien dang nhan loi goi khan cua benh vien khac.";
 

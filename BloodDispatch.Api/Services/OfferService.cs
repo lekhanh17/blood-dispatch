@@ -159,7 +159,8 @@ public sealed class OfferService
     private async Task<string?> BusyProblemAsync(Guid donorId, Guid? exceptOfferId, DateTimeOffset now, CancellationToken ct)
     {
         bool onTheWay = await _db.Calls.AnyAsync(
-            c => c.DonorId == donorId && c.ResponseStatus == CallResponseStatus.Accepted, ct);
+            c => c.DonorId == donorId && c.ResponseStatus == CallResponseStatus.Accepted
+                 && c.CallRound.BloodRequest.Status == RequestStatus.Open, ct);
         if (onTheWay)
             return "Ban dang tren duong toi mot ca cap cuu - hoan thanh xong roi dang ky sau.";
 
@@ -403,7 +404,8 @@ public sealed class OfferService
         // Mot truy van cho ca hop thu (khong hoi tung dong).
         var donorIds = rows.Select(r => r.Offer.DonorId).Distinct().ToList();
         var onTheWaySet = (await _db.Calls
-                .Where(c => donorIds.Contains(c.DonorId) && c.ResponseStatus == CallResponseStatus.Accepted)
+                .Where(c => donorIds.Contains(c.DonorId) && c.ResponseStatus == CallResponseStatus.Accepted
+                         && c.CallRound.BloodRequest.Status == RequestStatus.Open)
                 .Select(c => c.DonorId)
                 .Distinct()
                 .ToListAsync(ct))
@@ -569,6 +571,15 @@ public sealed class OfferService
         if (NextEligibleDate(donor) is { } next && next > today)
             throw new InvalidOperationException(
                 $"Nguoi hien da hien ngay {donor.LastDonationDate:dd/MM/yyyy}, chua du gian cach (hien lai tu {next:dd/MM/yyyy}).");
+
+        // Cung dieu kien voi nguoi tu den: sau luc hen ho co the vua bi tam
+        // hoan, hoac vua nhan mot loi goi khan.
+        if (ProfileProblem(donor, today, now) is { } unfit)
+            throw new InvalidOperationException(ToStaffText(unfit));
+        if (await _db.Calls.AnyAsync(c => c.DonorId == donor.Id
+                && c.ResponseStatus == CallResponseStatus.Accepted
+                && c.CallRound.BloodRequest.Status == RequestStatus.Open, ct))
+            throw new InvalidOperationException("Nguoi hien dang nhan mot loi goi khan - xac nhan Da hien theo loi goi do.");
 
         // Lan hien tu dang ky la mau toan phan (dung chung voi nguoi tu den - tinh nang D).
         var request = await WholeBloodDonation.LoadTargetAsync(_db, bloodRequestId, offer.HospitalId, donor, ct);

@@ -440,7 +440,18 @@ public sealed class DispatchService
         if (!result.IsFeasible)
         {
             request.EscalationLevel = usedLevel;
-            await _db.SaveChangesAsync(write);
+            try
+            {
+                await _db.SaveChangesAsync(write);
+            }
+            catch (DbUpdateException e) when (IsWriteConflict(e))
+            {
+                // Co nguoi vua xac nhan Da hien trong luc giai: so don vi thieu
+                // da khac, giai lai mot lan. Van trung thi chi bo qua viec luu bac.
+                _db.ChangeTracker.Clear();
+                if (writeAttempt == 0)
+                    return await DispatchCoreAsync(requestId, writeAttempt: 1, ct);
+            }
 
             _logger.LogInformation(
                 "Yeu cau {RequestId}: khong kha thi sau {TotalMs} ms (nap du lieu {LoadMs} ms, thoi gian di chuyen {TravelMs} ms, giai {SolveMs} ms)",
@@ -796,6 +807,15 @@ public sealed class DispatchService
             return await GetRequestAsync(request.Id, ct);
         }
 
+        // Nguoi hien vua hien theo duong khac (lich hen / tu den) sau khi loi
+        // goi nay duoc gui: khong nhan nua, tranh den benh vien roi bi tu choi.
+        if (await DonatedSinceAsync(call, ct))
+        {
+            call.ResponseStatus = CallResponseStatus.Expired;
+            await SaveCallStatusAsync(ct);
+            throw new InvalidOperationException("Ban vua hien mau xong nen chua the hien tiep. Cam on ban!");
+        }
+
         // So don vi da "co nguoi lo": da hien that + dang tren duong den
         int onTheWay = await CountOnTheWayAsync(request.Id, ct);
         int covered = request.UnitsFulfilled + onTheWay;
@@ -840,6 +860,10 @@ public sealed class DispatchService
     {
         var now = DateTimeOffset.Now;
         var (call, request) = await LoadAcceptedCallAsync(requestId, callId, ct);
+
+        if (await DonatedSinceAsync(call, ct))
+            throw new InvalidOperationException(
+                "Nguoi hien nay da duoc ghi nhan hien mau sau khi nhan loi goi - khong ghi them lan nua.");
 
         call.ResponseStatus = CallResponseStatus.Donated;
         request.UnitsFulfilled++;
@@ -1000,6 +1024,10 @@ public sealed class DispatchService
     /// controller tra 409 kem loi nhan ro rang, thay vi 500 hoac am tham ghi
     /// de len ket qua cua nguoi kia.
     /// </summary>
+    /// <summary>Da co lan hien nao tu luc gui loi goi nay chua (qua bat ky duong nao).</summary>
+    private Task<bool> DonatedSinceAsync(Call call, CancellationToken ct) =>
+        _db.Donations.AnyAsync(d => d.DonorId == call.DonorId && d.DonatedAt >= call.SentAt, ct);
+
     private async Task SaveCallStatusAsync(CancellationToken ct)
     {
         try

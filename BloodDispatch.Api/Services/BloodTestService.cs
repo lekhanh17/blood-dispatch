@@ -117,7 +117,7 @@ public sealed class BloodTestService
         catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
         {
             throw new InvalidOperationException(
-                "Don vi mau nay vua duoc ghi ket qua o may khac, hay tai lai man hinh.");
+                "Du lieu cua don vi / yeu cau nay vua duoc ghi o may khac, hay tai lai man hinh roi thu lai.");
         }
 
         string tested = Format(group, rh);

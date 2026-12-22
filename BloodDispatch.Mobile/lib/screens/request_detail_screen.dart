@@ -12,6 +12,7 @@ import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/request_provider.dart';
 import 'arrival_check_in_screen.dart';
+import 'direct_contact_bar.dart';
 import 'dispatch_result_screen.dart';
 import 'qr_scan_screen.dart';
 
@@ -150,7 +151,18 @@ class _Body extends StatelessWidget {
           const SizedBox(height: AppSpacing.xl),
           _ArrivalsCard(
             requestId: requestId,
+            request: r,
             calls: detail.awaitingConfirmation,
+          ),
+        ],
+
+        // Nguoi duoc goi chua tra loi: duong lui goi / SMS / Zalo truc tiep.
+        if (r.status == 'Open' && detail.awaitingReply.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xl),
+          AwaitingReplyCard(
+            requestId: requestId,
+            request: r,
+            calls: detail.awaitingReply,
           ),
         ],
 
@@ -366,9 +378,14 @@ class _ProgressCard extends StatelessWidget {
 /// Nguoi da nhan loi, dang tren duong den. Dieu phoi vien xac nhan tai
 /// benh vien: "Da hien" moi cong don vi va bat dau tinh 84 ngay.
 class _ArrivalsCard extends ConsumerStatefulWidget {
-  const _ArrivalsCard({required this.requestId, required this.calls});
+  const _ArrivalsCard({
+    required this.requestId,
+    required this.request,
+    required this.calls,
+  });
 
   final String requestId;
+  final BloodRequestModel request;
   final List<CallItem> calls;
 
   @override
@@ -618,6 +635,15 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
+                  // Hoi gio den / chi duong cho nguoi dang tren duong
+                  DirectContactBar(
+                    requestId: widget.requestId,
+                    request: widget.request,
+                    call: c,
+                    onRefresh: () =>
+                        ref.invalidate(requestDetailProvider(widget.requestId)),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -650,6 +676,102 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
       ),
     );
   }
+}
+
+// =====================================================================
+/// Nguoi da duoc chon nhung chua tra loi - kem duong lui lien he truc tiep.
+class AwaitingReplyCard extends ConsumerWidget {
+  const AwaitingReplyCard({
+    super.key,
+    required this.requestId,
+    required this.request,
+    required this.calls,
+  });
+
+  final String requestId;
+  final BloodRequestModel request;
+  final List<CallItem> calls;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final DateTime now = DateTime.now();
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: const BoxDecoration(
+        color: AppColors.surfaceCard,
+        borderRadius: AppRadius.rLg,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.hourglass_top_rounded,
+                  size: 20, color: AppColors.ink),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text('Chưa trả lời (${calls.length})',
+                    style: AppText.headingMd),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            'Thông báo đã gửi trong app. Ai đồng ý cho liên hệ trực tiếp thì '
+            'gọi, nhắn được sau vài phút chờ.',
+            style: AppText.captionSm,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final CallItem c in calls)
+            Container(
+              margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: const BoxDecoration(
+                color: AppColors.canvas,
+                borderRadius: AppRadius.rMd,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(c.nameToShow, style: AppText.bodyStrong),
+                      ),
+                      Pill(
+                        text: c.bloodGroupText,
+                        background: AppColors.surfaceCard,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${c.distanceKm.toStringAsFixed(1)} km · '
+                    'gửi ${minutesAgoText(c.sentAt, now)}',
+                    style: AppText.captionSm,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  DirectContactBar(
+                    requestId: requestId,
+                    request: request,
+                    call: c,
+                    onRefresh: () =>
+                        ref.invalidate(requestDetailProvider(requestId)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "vừa xong" / "7 phút trước".
+String minutesAgoText(DateTime sentAt, DateTime now) {
+  final int m = now.difference(sentAt).inMinutes;
+  return m < 1 ? 'vừa xong' : '$m phút trước';
 }
 
 // =====================================================================

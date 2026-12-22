@@ -8,6 +8,7 @@ using BloodDispatch.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace BloodDispatch.Api.Controllers;
 
@@ -28,11 +29,17 @@ public sealed class RequestsController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly DispatchService _dispatch;
+    private readonly DirectContactOptions _contact;
 
-    public RequestsController(AppDbContext db, DispatchService dispatch)
+    public RequestsController(
+        AppDbContext db,
+        DispatchService dispatch,
+        IOptions<DirectContactOptions>? contact = null)
     {
         _db = db;
         _dispatch = dispatch;
+        // Khong truyen (test cu) = mac dinh 5 phut.
+        _contact = contact?.Value ?? new DirectContactOptions();
     }
 
     /// <summary>Danh sach yeu cau dang mo cua benh vien minh, sap theo han chot.</summary>
@@ -177,6 +184,9 @@ public sealed class RequestsController : ControllerBase
                         c.CancelReason,
                         c.CancelledAt,
                         c.EtaAt,
+                        c.LastContactAt,
+                        c.LastContactChannel,
+                        c.LastContactByUserId,
                         // Chi lay co "can luu y", KHONG lay cau tra loi: chi
                         // tiet suc khoe chi hien o man hinh quet QR tai cho.
                         PreFlagged = c.PreScreening != null ? (bool?)c.PreScreening.Flagged : null,
@@ -193,31 +203,44 @@ public sealed class RequestsController : ControllerBase
 
         // Danh tinh that chi lo ra voi nguoi da nhan loi: dieu phoi vien can
         // ten va so dien thoai de lien lac, don tiep va xac nhan tai benh vien.
-        var revealStatuses = new[]
-        {
-            CallResponseStatus.Accepted, CallResponseStatus.Donated, CallResponseStatus.NoShow
-        };
-
-        var revealDonorIds = rows
+        // Nguoi dang cho tra loi: chi can biet co lien he truc tiep duoc
+        // khong (dong y + so dien thoai) - so cua ho KHONG gui ve o day.
+        var contactDonorIds = rows
             .SelectMany(r => r.Calls)
-            .Where(c => revealStatuses.Contains(c.ResponseStatus))
+            .Where(c => DirectContactPolicy.IsVisibleStatus(c.ResponseStatus)
+                        || c.ResponseStatus == CallResponseStatus.Pending)
             .Select(c => c.DonorId)
             .Distinct()
             .ToList();
 
-        var contacts = new Dictionary<Guid, (string? Name, string? Phone)>();
+        var contacts = new Dictionary<Guid, (string? Name, string? Phone, DateTimeOffset? ConsentAt)>();
 
-        if (revealDonorIds.Count > 0)
+        if (contactDonorIds.Count > 0)
         {
             var found = await (from d in _db.Donors
                                join u in _db.Users on d.UserId equals u.Id
-                               where revealDonorIds.Contains(d.Id)
-                               select new { d.Id, u.FullName, u.PhoneNumber })
+                               where contactDonorIds.Contains(d.Id)
+                               select new { d.Id, u.FullName, u.PhoneNumber, d.DirectContactConsentAt })
                               .ToListAsync(ct);
 
             foreach (var x in found)
-                contacts[x.Id] = (x.FullName, x.PhoneNumber);
+                contacts[x.Id] = (x.FullName, x.PhoneNumber, x.DirectContactConsentAt);
         }
+
+        // Ten dieu phoi vien da lien he gan nhat
+        var contactorIds = rows.SelectMany(r => r.Calls)
+            .Where(c => c.LastContactByUserId != null)
+            .Select(c => c.LastContactByUserId!.Value)
+            .Distinct()
+            .ToList();
+        var contactorNames = contactorIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.Users.Where(u => contactorIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+
+        bool requestOpen = await _db.BloodRequests
+            .AnyAsync(r => r.Id == id && r.Status == RequestStatus.Open, ct);
+        var now = DateTimeOffset.Now;
 
         var rounds = new List<CallRoundDto>(rows.Count);
 
@@ -244,8 +267,15 @@ public sealed class RequestsController : ControllerBase
                 Calls = r.Calls.Select(c =>
                 {
                     var parts = decision.Terms.GetValueOrDefault(c.DonorId);
-                    bool reveal = revealStatuses.Contains(c.ResponseStatus)
-                               && contacts.ContainsKey(c.DonorId);
+                    var who = contacts.TryGetValue(c.DonorId, out var w) ? w : default;
+                    var contact = contacts.ContainsKey(c.DonorId)
+                        ? DirectContactPolicy.Decide(c.ResponseStatus, requestOpen, c.SentAt, c.ExpiresAt,
+                                                     who.ConsentAt, who.Phone, now, _contact.PendingDelay)
+                        : new ContactDecision(ContactState.None, null);
+                    // Nguoi da nhan loi: van lo ten ke ca khi khong co so (can de
+                    // don tiep tai benh vien) - giong hanh vi truoc khi co tinh nang nay.
+                    bool reveal = DirectContactPolicy.IsVisibleStatus(c.ResponseStatus)
+                                  && contacts.ContainsKey(c.DonorId);
 
                     return new CallDto
                     {
@@ -264,8 +294,15 @@ public sealed class RequestsController : ControllerBase
                         PreScreeningStatus = c.ResponseStatus != CallResponseStatus.Accepted || c.PreFlagged is null
                             ? null
                             : c.PreFlagged.Value ? "Flagged" : "Submitted",
-                        ContactName = reveal ? contacts[c.DonorId].Name : null,
-                        ContactPhone = reveal ? contacts[c.DonorId].Phone : null,
+                        ContactName = reveal ? who.Name : null,
+                        ContactPhone = reveal ? who.Phone : null,
+                        ContactState = contact.State.ToString(),
+                        ContactAvailableAt = contact.AvailableAt,
+                        LastContactAt = c.LastContactAt,
+                        LastContactChannel = c.LastContactChannel?.ToString(),
+                        LastContactByName = c.LastContactByUserId is { } by
+                            ? contactorNames.GetValueOrDefault(by)
+                            : null,
                         SentAt = c.SentAt,
                         ExpiresAt = c.ExpiresAt,
                         RespondedAt = c.RespondedAt,
@@ -336,6 +373,80 @@ public sealed class RequestsController : ControllerBase
         {
             return Conflict(new { message = e.Message });
         }
+    }
+
+    /// <summary>
+    /// Dieu phoi vien bam Goi / SMS / Zalo voi nguoi da duoc chon. Tra ve so
+    /// dien thoai de app mo ung dung tuong ung, va GHI LAI lan lien he nay
+    /// (ai, luc nao, kenh nao). Luat lien he giong het man chi tiet
+    /// (DirectContactPolicy): nguoi chua nhan loi phai da dong y va loi goi
+    /// phai cho du lau.
+    /// </summary>
+    [HttpPost("{id:guid}/calls/{callId:guid}/contact")]
+    public async Task<ActionResult<DirectContactResultDto>> LogContact(
+        Guid id, Guid callId, [FromBody] LogContactDto dto, CancellationToken ct)
+    {
+        if (!await CanAccessAsync(id, ct)) return NotFoundRequest(id);
+        if (!Enum.IsDefined(dto.Channel))
+            return BadRequest(new { message = "Kenh lien he khong hop le." });
+
+        var row = await (from c in _db.Calls
+                         where c.Id == callId && c.CallRound.BloodRequestId == id
+                         join d in _db.Donors on c.DonorId equals d.Id
+                         join u in _db.Users on d.UserId equals u.Id
+                         select new
+                         {
+                             Call = c,
+                             d.DirectContactConsentAt,
+                             u.FullName,
+                             u.PhoneNumber,
+                             Open = c.CallRound.BloodRequest.Status == RequestStatus.Open
+                         })
+                        .FirstOrDefaultAsync(ct);
+
+        if (row is null)
+            return NotFound(new { message = "Khong tim thay loi goi nay trong yeu cau." });
+
+        var now = DateTimeOffset.Now;
+        var decision = DirectContactPolicy.Decide(
+            row.Call.ResponseStatus, row.Open, row.Call.SentAt, row.Call.ExpiresAt,
+            row.DirectContactConsentAt, row.PhoneNumber, now, _contact.PendingDelay);
+
+        if (!decision.CanContact)
+        {
+            string message = decision.State switch
+            {
+                ContactState.Waiting =>
+                    $"Cho thong bao trong app them mot chut: lien he truc tiep duoc tu {decision.AvailableAt!.Value.ToLocalTime():HH:mm}.",
+                ContactState.NoConsent => "Nguoi hien chua dong y cho lien he truc tiep.",
+                ContactState.NoPhone => "Tai khoan nay chua co so dien thoai.",
+                _ => "Loi goi nay khong con lien he truc tiep duoc."
+            };
+            return Conflict(new { message, state = decision.State.ToString(), availableAt = decision.AvailableAt });
+        }
+
+        row.Call.LastContactAt = now;
+        row.Call.LastContactChannel = dto.Channel;
+        var me = GetCurrentUserId();
+        row.Call.LastContactByUserId = me == Guid.Empty ? null : me;
+
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
+        {
+            // Nguoi hien vua tra loi / loi goi vua doi trang thai: tai lai de xem.
+            return Conflict(new { message = "Loi goi vua thay doi trang thai, hay tai lai man hinh." });
+        }
+
+        return Ok(new DirectContactResultDto
+        {
+            Phone = row.PhoneNumber!.Trim(),
+            Name = row.FullName,
+            Channel = dto.Channel,
+            ContactedAt = now
+        });
     }
 
     /// <summary>Nguoi da nhan loi nhung khong den: tra lai so don vi con thieu.</summary>

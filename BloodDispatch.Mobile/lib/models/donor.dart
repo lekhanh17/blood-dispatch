@@ -32,6 +32,9 @@ class DonorProfile {
   final double? latitude;
   final double? longitude;
 
+  /// Da dong y cho benh vien goi / SMS / Zalo truc tiep.
+  final bool allowDirectContact;
+
   const DonorProfile({
     required this.donorId,
     required this.fullName,
@@ -48,6 +51,7 @@ class DonorProfile {
     required this.callsReceivedLast30Days,
     this.latitude,
     this.longitude,
+    this.allowDirectContact = false,
   });
 
   factory DonorProfile.fromJson(Map<String, dynamic> j) => DonorProfile(
@@ -66,6 +70,7 @@ class DonorProfile {
         callsReceivedLast30Days: (j['callsReceivedLast30Days'] ?? 0) as int,
         latitude: (j['latitude'] as num?)?.toDouble(),
         longitude: (j['longitude'] as num?)?.toDouble(),
+        allowDirectContact: (j['allowDirectContact'] ?? false) as bool,
       );
 }
 

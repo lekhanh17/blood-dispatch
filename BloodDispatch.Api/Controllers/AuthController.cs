@@ -131,6 +131,8 @@ public sealed class AuthController : ControllerBase
             IsAvailable = true,
             HealthEligible = true,
             LastDonationDate = null,
+            // Chi ghi thoi diem khi nguoi dung TU bat o form dang ky.
+            DirectContactConsentAt = dto.AllowDirectContact ? DateTimeOffset.Now : null,
             CreatedAt = DateTimeOffset.Now,
             UpdatedAt = DateTimeOffset.Now
         };

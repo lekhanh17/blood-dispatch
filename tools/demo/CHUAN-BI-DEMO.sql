@@ -9,8 +9,9 @@
 --   benh vien) duoc dua ve trang thai goi duoc ngay: san sang, du suc khoe,
 --   khong tam hoan, chua hien gan day, nha cach benh vien cua dieu phoi
 --   vien khoang 1 km; loi goi Pending cu cua ho chuyen sang Expired (muc 6.1
---   chi cho 1 loi goi dang cho). 1504 nguoi hien mau khong co tai khoan
---   thi giu nguyen.
+--   chi cho 1 loi goi dang cho). Bat luon "cho phep benh vien goi / nhan
+--   truc tiep" de nut Goi / SMS / Zalo hien ra khi ho chua tra loi.
+--   1504 nguoi hien mau khong co tai khoan thi giu nguyen.
 --   -> Tao yeu cau DUNG NHOM MAU cua nguoi hien (in ra o cuoi) roi dieu phoi.
 --
 -- Phan 2 - Lich su dung mau 28 ngay qua (muc 6.8) cho benh vien cua dieu
@@ -95,6 +96,15 @@ FROM dbo.Donors d
 JOIN @Donors x ON x.UserId = d.UserId
 CROSS JOIN dbo.Hospitals h
 WHERE h.Id = @HospitalId;
+
+-- Cho phep lien he truc tiep (giu moc dong y cu neu da bat). Cot nay co tu
+-- ban cap nhat CSDL "DirectContact": chua co thi bo qua, khong lam hong ca file.
+IF COL_LENGTH('dbo.Donors', 'DirectContactConsentAt') IS NOT NULL
+    EXEC (N'UPDATE d SET DirectContactConsentAt = COALESCE(d.DirectContactConsentAt, SYSDATETIMEOFFSET())
+            FROM dbo.Donors d JOIN dbo.AspNetUsers u ON u.Id = d.UserId
+            WHERE u.HospitalId IS NULL;');
+ELSE
+    PRINT N'Chua co cot DirectContactConsentAt: chay "dotnet ef database update" roi chay lai file nay.';
 
 -- ---------------------------------------------------------------------
 -- Phan 2

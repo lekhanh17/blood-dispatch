@@ -25,6 +25,11 @@ public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snooze
 
 public enum NotificationChannel { Fcm = 1, Sms = 2, Zalo = 3 }
 
+// Kenh dieu phoi vien TU lien he nguoi hien bang app co san tren may
+// (muc lien he truc tiep). Khac NotificationChannel: day la nguoi goi tay,
+// khong phai he thong gui. Luu dang so - chi THEM o cuoi.
+public enum ContactChannel { Phone = 1, Sms = 2, Zalo = 3 }
+
 // Che pham mau (muc 6.4). Yeu cau mau ghi ro can che pham nao; kho dem
 // theo che pham. Platelets / Plasma: nguoi hien hien bang GAN TACH.
 // Luu dang so - chi THEM o cuoi, khong doi so cu.

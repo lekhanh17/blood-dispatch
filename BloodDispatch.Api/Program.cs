@@ -195,6 +195,10 @@ builder.Services.AddHttpClient("osrm", c =>
 // duong chim bay nhu cu. Khong dung may chu cong khai o tren cho viec nay:
 // moi lan dieu phoi hoi ca tram diem, may chu cong khai se chan.
 builder.Services.Configure<RoutingOptions>(builder.Configuration.GetSection(RoutingOptions.Section));
+
+// Lien he truc tiep nguoi hien (goi / SMS / Zalo): loi goi chua tra loi
+// phai cho bay nhieu phut moi duoc lien he.
+builder.Services.Configure<DirectContactOptions>(builder.Configuration.GetSection(DirectContactOptions.Section));
 var routing = builder.Configuration.GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions();
 if (routing.Enabled && !Uri.TryCreate(routing.BaseUrl, UriKind.Absolute, out _))
     throw new InvalidOperationException(

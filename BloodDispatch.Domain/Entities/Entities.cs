@@ -37,6 +37,15 @@ public class Donor
     /// </summary>
     public BloodComponent? LastDonationComponent { get; set; }
 
+    /// <summary>
+    /// Luc nguoi hien DONG Y cho benh vien goi dien / nhan SMS / Zalo truc
+    /// tiep khi chua tra loi loi goi trong app. Null = chua dong y (mac dinh):
+    /// so dien thoai chi lo ra khi ho da nhan loi, nhu truoc. Luu thoi diem
+    /// chu khong luu bool de chung minh duoc da xin dong y tu luc nao (Luat
+    /// Bao ve du lieu ca nhan 2025); rut lai thi tro ve null.
+    /// </summary>
+    public DateTimeOffset? DirectContactConsentAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -156,6 +165,17 @@ public class Call
     /// TravelTimeMinutes va ghi ro la uoc tinh.
     /// </summary>
     public DateTimeOffset? EtaAt { get; set; }
+
+    /// <summary>
+    /// Lan gan nhat dieu phoi vien lien he truc tiep (goi / SMS / Zalo) voi
+    /// nguoi nay cho loi goi nay. Hien tren man chi tiet de dieu phoi vien
+    /// khac khong goi chong len; dong thoi la nhat ky moi lan lo so dien thoai.
+    /// </summary>
+    public DateTimeOffset? LastContactAt { get; set; }
+    public ContactChannel? LastContactChannel { get; set; }
+
+    /// <summary>Tai khoan dieu phoi vien da lien he (khong dat khoa ngoai: chi de tra cuu ten).</summary>
+    public Guid? LastContactByUserId { get; set; }
 
     public CallRound CallRound { get; set; } = null!;
     public Donor Donor { get; set; } = null!;

@@ -44,6 +44,16 @@ class DonorRepository {
     }
   }
 
+  /// Bat / tat dong y cho benh vien lien he truc tiep (goi / SMS / Zalo).
+  Future<void> setDirectContact(bool allow) async {
+    final res = await _dio.put('/donors/me/direct-contact', data: {
+      'allow': allow,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không cập nhật được lựa chọn'));
+    }
+  }
+
   /// Doi vi tri nha va dia chi. Vi tri anh huong truc tiep den viec
   /// thuat toan co chon minh hay khong (khoang cach, thoi gian di chuyen).
   Future<void> updateLocation({

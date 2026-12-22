@@ -1,4 +1,6 @@
-﻿namespace BloodDispatch.Api.Dtos;
+﻿using BloodDispatch.Domain.Enums;
+
+namespace BloodDispatch.Api.Dtos;
 
 // =====================================================================
 // DTO cua man hinh Chi tiet yeu cau.
@@ -94,6 +96,23 @@ public sealed class CallDto
     public string? ContactName { get; set; }
     public string? ContactPhone { get; set; }
 
+    // ---- Lien he truc tiep (goi / SMS / Zalo) ----
+
+    /// <summary>
+    /// None / Visible / Available / Waiting / NoConsent / NoPhone - xem
+    /// ContactState. Available: so dien thoai KHONG co o day, chi tra ve khi
+    /// bam lien he (POST .../contact) de moi lan lo so deu duoc ghi lai.
+    /// </summary>
+    public string ContactState { get; set; } = nameof(Services.ContactState.None);
+
+    /// <summary>Waiting: tu luc nay moi duoc lien he truc tiep.</summary>
+    public DateTimeOffset? ContactAvailableAt { get; set; }
+
+    /// <summary>Lan lien he truc tiep gan nhat (de dieu phoi vien khac khong goi chong len).</summary>
+    public DateTimeOffset? LastContactAt { get; set; }
+    public string? LastContactChannel { get; set; }
+    public string? LastContactByName { get; set; }
+
     public DateTimeOffset SentAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RespondedAt { get; set; }
@@ -113,4 +132,19 @@ public sealed class CallDto
 
     /// <summary>Cau giai thich do bo cham diem sinh ra luc dieu phoi.</summary>
     public string? Reason { get; set; }
+}
+
+/// <summary>Dieu phoi vien bam Goi / SMS / Zalo voi mot nguoi da duoc chon.</summary>
+public sealed class LogContactDto
+{
+    public ContactChannel Channel { get; set; }
+}
+
+/// <summary>So de app mo ung dung goi / nhan tin; lan lien he nay da duoc ghi lai.</summary>
+public sealed class DirectContactResultDto
+{
+    public string Phone { get; set; } = string.Empty;
+    public string? Name { get; set; }
+    public ContactChannel Channel { get; set; }
+    public DateTimeOffset ContactedAt { get; set; }
 }

@@ -469,7 +469,9 @@ class _AvailabilityCardState extends ConsumerState<_AvailabilityCard> {
             trackColor: WidgetStateProperty.resolveWith<Color>(
               (Set<WidgetState> s) => s.contains(WidgetState.selected)
                   ? AppColors.ink
-                  : AppColors.stone,
+                  // mute thay stone: ranh gioi khi TAT dat 5.7:1 tren nen the
+                  // (WCAG 1.4.11 can >= 3:1), stone chi 1.55:1.
+                  : AppColors.mute,
             ),
             trackOutlineColor:
                 const WidgetStatePropertyAll<Color>(Colors.transparent),

@@ -53,3 +53,39 @@ class ArrivalRepository {
 }
 
 final arrivalRepositoryProvider = Provider((ref) => ArrivalRepository());
+
+// =====================================================================
+// LIEN HE TRUC TIEP
+//   POST /requests/{id}/calls/{callId}/contact  { channel }
+//   -> so dien thoai de mo ung dung; may chu ghi lai lan lien he.
+// =====================================================================
+
+class ContactReveal {
+  final String phone;
+  final String? name;
+
+  const ContactReveal({required this.phone, this.name});
+
+  factory ContactReveal.fromJson(Map<String, dynamic> j) => ContactReveal(
+        phone: (j['phone'] ?? '') as String,
+        name: j['name'] as String?,
+      );
+}
+
+class ContactRepository {
+  Dio get _dio => ApiClient.instance.dio;
+
+  Future<ContactReveal> logContact(
+      String requestId, String callId, String channel) async {
+    final res = await _dio.post(
+      '/requests/$requestId/calls/$callId/contact',
+      data: {'channel': channel},
+    );
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không lấy được số liên hệ'));
+    }
+    return ContactReveal.fromJson(res.data as Map<String, dynamic>);
+  }
+}
+
+final contactRepositoryProvider = Provider((ref) => ContactRepository());

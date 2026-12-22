@@ -83,7 +83,44 @@ public sealed class DonorsController : ControllerBase
             EligibleNow = nextEligible is null || nextEligible <= today,
             CallsReceivedLast30Days = recentCalls,
             Latitude = donor.Location?.Y,
-            Longitude = donor.Location?.X
+            Longitude = donor.Location?.X,
+            AllowDirectContact = donor.DirectContactConsentAt is not null,
+            DirectContactConsentAt = donor.DirectContactConsentAt
+        });
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Bat / tat dong y cho benh vien goi dien, nhan SMS, Zalo truc tiep khi
+    /// chua tra loi loi goi. Tat co hieu luc ngay: man dieu phoi vien thoi
+    /// cho lien he voi cac loi goi dang cho cua nguoi nay.
+    /// </summary>
+    [HttpPut("me/direct-contact")]
+    public async Task<IActionResult> SetDirectContact(
+        [FromBody] DirectContactConsentDto dto, CancellationToken ct)
+    {
+        var userId = GetUserId();
+
+        var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
+        if (donor is null)
+            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+
+        // Bat lai khi dang bat: giu nguyen thoi diem dong y ban dau.
+        if (dto.Allow && donor.DirectContactConsentAt is null)
+            donor.DirectContactConsentAt = DateTimeOffset.Now;
+        else if (!dto.Allow)
+            donor.DirectContactConsentAt = null;
+
+        donor.UpdatedAt = DateTimeOffset.Now;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            allowDirectContact = donor.DirectContactConsentAt is not null,
+            directContactConsentAt = donor.DirectContactConsentAt,
+            message = donor.DirectContactConsentAt is not null
+                ? "Benh vien co the goi, nhan SMS hoac Zalo khi ban chua tra loi loi goi."
+                : "Benh vien chi lien he ban qua thong bao trong app."
         });
     }
 

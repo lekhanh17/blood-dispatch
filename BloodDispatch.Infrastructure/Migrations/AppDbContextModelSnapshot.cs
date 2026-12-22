@@ -145,6 +145,15 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("LastContactAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("LastContactByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("LastContactChannel")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("PredictedProbability")
                         .HasPrecision(5, 4)
                         .HasColumnType("decimal(5,4)");
@@ -329,6 +338,9 @@ namespace BloodDispatch.Infrastructure.Migrations
                         .HasColumnType("date");
 
                     b.Property<DateTimeOffset?>("DeferredUntil")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DirectContactConsentAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<int>("Gender")

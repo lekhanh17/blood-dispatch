@@ -19,6 +19,9 @@ public sealed class DonorHomeDto
     /// </summary>
     public string QrPayload { get; set; } = string.Empty;
 
+    /// <summary>Tinh nang D: ma QR het han luc nay (lay ma moi qua /api/donors/me/qr).</summary>
+    public DateTimeOffset QrExpiresAt { get; set; }
+
     public DonorAchievementDto Achievements { get; set; } = new();
     public BloodCompatibilityDto Compatibility { get; set; } = new();
     public List<HospitalShortageDto> Shortages { get; set; } = new();

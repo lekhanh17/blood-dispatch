@@ -10,14 +10,17 @@ import '../models/inventory.dart';
 import '../models/models.dart';
 import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
+import '../providers/offer_provider.dart';
 import '../providers/request_provider.dart';
 import 'ai_performance_screen.dart';
 import 'arrival_check_in_screen.dart';
 import 'create_request_screen.dart';
 import 'inventory_screen.dart';
+import 'blood_test_widgets.dart';
 import 'offers_inbox_screen.dart';
 import 'qr_scan_screen.dart';
 import 'request_detail_screen.dart';
+import 'walk_in_screen.dart';
 
 // =====================================================================
 // TRANG CHU DIEU PHOI VIEN
@@ -196,19 +199,70 @@ class DispatcherDashboardScreen extends ConsumerWidget {
 
   /// Quet the nguoi hien -> tim loi goi dang den -> man hinh tiep nhan
   /// (phieu khai truoc, gio den, lich su hien) -> xac nhan "Da hien".
+  /// Tinh nang D: quet ma ky so -> dang toi theo loi goi (man tiep nhan
+  /// cu) / co lich hen / tu den (man tiep nhan moi).
   Future<void> _scan(BuildContext context, WidgetRef ref) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
-    final String? donorId = await Navigator.of(context).push<String>(
+    final String? qr = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const QrScanScreen()),
     );
-    if (donorId == null || !context.mounted) return;
+    if (qr == null || !context.mounted) return;
 
     try {
-      final ArrivalLookup a =
-          await ref.read(dispatcherHomeRepositoryProvider).findArrival(donorId);
+      final ScanResult s =
+          await ref.read(dispatcherHomeRepositoryProvider).scan(qr);
       if (!context.mounted) return;
 
+      if (s.kind == ScanKinds.arrival && s.arrival != null) {
+        await _checkInArrival(context, ref, s.arrival!);
+        return;
+      }
+
+      final WalkInChoice? choice = await Navigator.of(context).push<WalkInChoice>(
+        MaterialPageRoute(builder: (_) => WalkInScreen(scan: s)),
+      );
+      if (choice == null || !context.mounted) return;
+
+      final String? donationId = await submitWalkIn(
+        scan: s,
+        qr: qr,
+        choice: choice,
+        offers: ref.read(offerRepositoryProvider),
+        home: ref.read(dispatcherHomeRepositoryProvider),
+      );
+
+      _refresh(ref);
+      ref.invalidate(offersInboxProvider);
+      if (!context.mounted) return;
+      messenger.showSnackBar(SnackBar(
+        content: Text('Đã ghi nhận ${s.donor.name} hiến máu.'),
+        duration: const Duration(seconds: 10),
+        // Tinh nang B: ghi nhom mau xet nghiem khi co ket qua.
+        action: donationId == null || donationId.isEmpty
+            ? null
+            : SnackBarAction(
+                label: 'Ghi nhóm máu',
+                onPressed: () => showBloodTestSheet(
+                  context,
+                  donationId: donationId,
+                  donorName: s.donor.name,
+                  currentGroupText: s.donor.bloodGroupText,
+                ),
+              ),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+      ));
+    }
+  }
+
+  /// Nguoi dang toi theo loi goi khan: man tiep nhan cu (phieu khai truoc).
+  Future<void> _checkInArrival(
+      BuildContext context, WidgetRef ref, ArrivalLookup a) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
       final bool? ok = await Navigator.of(context).push<bool>(
         MaterialPageRoute(builder: (_) => ArrivalCheckInScreen(arrival: a)),
       );

@@ -136,6 +136,9 @@ builder.Services.AddScoped<DispatchService>();
 builder.Services.AddScoped<ArrivalPrepService>();
 builder.Services.AddScoped<BloodTestService>();
 builder.Services.AddScoped<OfferService>();
+// Tinh nang D: ma QR ky so (khoa suy tu Jwt:Key neu khong co Qr:SigningKey).
+builder.Services.AddSingleton<QrTokenService>();
+builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<TokenService>();
 
 // --- Thong bao day ---

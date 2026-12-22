@@ -1,5 +1,6 @@
 import 'blood_component.dart';
 import 'inventory.dart';
+import 'offer.dart';
 import 'pre_screening.dart';
 
 // =====================================================================
@@ -236,5 +237,131 @@ class ArrivalLookup {
             ? null
             : PreScreeningStaffView.fromJson(
                 j['preScreening'] as Map<String, dynamic>),
+      );
+}
+// =====================================================================
+// Tinh nang D - quet QR ky so: dang toi / co lich hen / tu den.
+// =====================================================================
+
+class ScanKinds {
+  ScanKinds._();
+  static const String arrival = 'Arrival';
+  static const String offer = 'Offer';
+  static const String walkIn = 'WalkIn';
+}
+
+/// Ho so toi thieu cua nguoi duoc quet - de nhan vien kham sang loc.
+class WalkInDonor {
+  final String donorId;
+  final String name;
+  final int age;
+  final double weightKg;
+
+  /// 'Male' | 'Female' | 'Other'
+  final String gender;
+  final String bloodGroupText;
+  final bool bloodGroupVerified;
+  final DateTime? lastDonationDate;
+  final DateTime? nextEligibleDate;
+  final int donationCount;
+  final bool eligibleNow;
+  final String? ineligibleReason;
+  final List<OfferRequestOption> compatibleRequests;
+
+  const WalkInDonor({
+    required this.donorId,
+    required this.name,
+    required this.age,
+    required this.weightKg,
+    required this.gender,
+    required this.bloodGroupText,
+    this.bloodGroupVerified = false,
+    this.lastDonationDate,
+    this.nextEligibleDate,
+    this.donationCount = 0,
+    this.eligibleNow = true,
+    this.ineligibleReason,
+    this.compatibleRequests = const [],
+  });
+
+  String get genderText => switch (gender) {
+        'Male' => 'Nam',
+        'Female' => 'Nữ',
+        _ => 'Khác',
+      };
+
+  factory WalkInDonor.fromJson(Map<String, dynamic> j) => WalkInDonor(
+        donorId: (j['donorId'] ?? '') as String,
+        name: (j['name'] ?? '') as String,
+        age: (j['age'] ?? 0) as int,
+        weightKg: (j['weightKg'] as num?)?.toDouble() ?? 0,
+        gender: (j['gender'] ?? '') as String,
+        bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        bloodGroupVerified: (j['bloodGroupVerified'] ?? false) as bool,
+        lastDonationDate: j['lastDonationDate'] == null
+            ? null
+            : DateTime.tryParse(j['lastDonationDate'] as String),
+        nextEligibleDate: j['nextEligibleDate'] == null
+            ? null
+            : DateTime.tryParse(j['nextEligibleDate'] as String),
+        donationCount: (j['donationCount'] ?? 0) as int,
+        eligibleNow: (j['eligibleNow'] ?? true) as bool,
+        ineligibleReason: j['ineligibleReason'] as String?,
+        compatibleRequests: ((j['compatibleRequests'] ?? const []) as List)
+            .map((e) => OfferRequestOption.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class ScanResult {
+  /// ScanKinds.arrival / offer / walkIn
+  final String kind;
+  final ArrivalLookup? arrival;
+  final String? offerId;
+  final DateTime? offerScheduledAt;
+  final WalkInDonor donor;
+  final DateTime? qrExpiresAt;
+
+  const ScanResult({
+    required this.kind,
+    this.arrival,
+    this.offerId,
+    this.offerScheduledAt,
+    required this.donor,
+    this.qrExpiresAt,
+  });
+
+  factory ScanResult.fromJson(Map<String, dynamic> j) => ScanResult(
+        kind: (j['kind'] ?? ScanKinds.walkIn) as String,
+        arrival: j['arrival'] == null
+            ? null
+            : ArrivalLookup.fromJson(j['arrival'] as Map<String, dynamic>),
+        offerId: j['offerId'] as String?,
+        offerScheduledAt: j['offerScheduledAt'] == null
+            ? null
+            : DateTime.tryParse(j['offerScheduledAt'] as String),
+        donor: WalkInDonor.fromJson(
+            (j['donor'] ?? <String, dynamic>{}) as Map<String, dynamic>),
+        qrExpiresAt: j['qrExpiresAt'] == null
+            ? null
+            : DateTime.tryParse(j['qrExpiresAt'] as String),
+      );
+}
+
+class WalkInResult {
+  final String donationId;
+  final bool countedTowardRequest;
+  final String? requestStatus;
+
+  const WalkInResult({
+    required this.donationId,
+    this.countedTowardRequest = false,
+    this.requestStatus,
+  });
+
+  factory WalkInResult.fromJson(Map<String, dynamic> j) => WalkInResult(
+        donationId: (j['donationId'] ?? '') as String,
+        countedTowardRequest: (j['countedTowardRequest'] ?? false) as bool,
+        requestStatus: j['requestStatus'] as String?,
       );
 }

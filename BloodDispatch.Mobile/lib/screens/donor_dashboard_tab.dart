@@ -44,7 +44,11 @@ class DonorDashboardTab extends ConsumerStatefulWidget {
 
   static void _openCard(BuildContext context, DonorProfile p, DonorHome h) {
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => DonorCardScreen(profile: p, qrPayload: h.qrPayload),
+      builder: (_) => DonorCardScreen(
+        profile: p,
+        qrPayload: h.qrPayload,
+        qrExpiresAt: h.qrExpiresAt,
+      ),
     ));
   }
 }

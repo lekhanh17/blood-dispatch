@@ -6,16 +6,21 @@ import '../core/design_tokens.dart';
 // =====================================================================
 // QUET MA QR NGUOI HIEN (dieu phoi vien)
 //
-// Mo camera, doc ma tren "The nguoi hien mau". Ma hop le co dang
-//   BLOODDISPATCH:DONOR:<donorId>
-// Doc duoc thi dong man hinh va tra ve donorId. Ma la (ma QR khac) bi
-// bo qua, camera tiep tuc quet.
+// Mo camera, doc ma tren "The nguoi hien mau". Tinh nang D: ma ky so co
+// han "BD1....". Doc duoc thi dong man hinh va tra ve NGUYEN ma - may chu
+// kiem chu ky va han. Ma cu "BLOODDISPATCH:DONOR:<id>" van tra ve de may
+// chu bao ro "ma cu, cap nhat ung dung". Ma la (QR khac) bi bo qua.
 // =====================================================================
 
 class QrScanScreen extends StatefulWidget {
   const QrScanScreen({super.key});
 
-  static const String prefix = 'BLOODDISPATCH:DONOR:';
+  static const String prefix = 'BD1.';
+  static const String legacyPrefix = 'BLOODDISPATCH:DONOR:';
+
+  /// Ma cua the nguoi hien (moi hoac cu) hay khong.
+  static bool isDonorCode(String raw) =>
+      raw.startsWith(prefix) || raw.startsWith(legacyPrefix);
 
   @override
   State<QrScanScreen> createState() => _QrScanScreenState();
@@ -30,10 +35,10 @@ class _QrScanScreenState extends State<QrScanScreen> {
 
     for (final Barcode b in capture.barcodes) {
       final String? raw = b.rawValue;
-      if (raw == null || !raw.startsWith(QrScanScreen.prefix)) continue;
+      if (raw == null || !QrScanScreen.isDonorCode(raw.trim())) continue;
 
       _handled = true;
-      Navigator.of(context).pop(raw.substring(QrScanScreen.prefix.length));
+      Navigator.of(context).pop(raw.trim());
       return;
     }
   }

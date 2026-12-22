@@ -128,3 +128,72 @@ public sealed class ArrivalLookupDto
     /// <summary>Phieu khai truoc. Null = nguoi hien chua khai.</summary>
     public PreScreeningStaffViewDto? PreScreening { get; set; }
 }
+// =====================================================================
+// Tinh nang D - quet QR ky so tai benh vien.
+// =====================================================================
+
+public sealed class ScanDto
+{
+    /// <summary>Noi dung ma QR doc duoc (dang "BD1....").</summary>
+    public string Qr { get; set; } = string.Empty;
+}
+
+public sealed class ScanResultDto
+{
+    /// <summary>"Arrival" (dang toi theo loi goi) / "Offer" (co lich hen) / "WalkIn" (tu den).</summary>
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Kind = Arrival: nhu man tiep nhan cu.</summary>
+    public ArrivalLookupDto? Arrival { get; set; }
+
+    /// <summary>Kind = Offer: lich hen de xac nhan Da hien.</summary>
+    public Guid? OfferId { get; set; }
+    public DateTimeOffset? OfferScheduledAt { get; set; }
+
+    /// <summary>Ho so toi thieu de nhan vien kham sang loc.</summary>
+    public WalkInDonorDto Donor { get; set; } = new();
+
+    /// <summary>Ma QR con dung toi luc nay (ghi nhan nguoi tu den truoc gio nay).</summary>
+    public DateTimeOffset QrExpiresAt { get; set; }
+}
+
+public sealed class WalkInDonorDto
+{
+    public Guid DonorId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int Age { get; set; }
+    public decimal WeightKg { get; set; }
+    public string Gender { get; set; } = string.Empty;
+    public string BloodGroupText { get; set; } = string.Empty;
+    public bool BloodGroupVerified { get; set; }
+    public DateOnly? LastDonationDate { get; set; }
+    public DateOnly? NextEligibleDate { get; set; }
+    public int DonationCount { get; set; }
+    public bool EligibleNow { get; set; }
+    public string? IneligibleReason { get; set; }
+
+    /// <summary>Yeu cau mau toan phan dang mo ma lan hien nay tinh vao duoc.</summary>
+    public List<OfferRequestOptionDto> CompatibleRequests { get; set; } = new();
+}
+
+public sealed class WalkInDto
+{
+    /// <summary>Gui lai chinh ma QR vua quet (con han): chung minh nguoi hien dang co mat.</summary>
+    public string Qr { get; set; } = string.Empty;
+    public Guid? BloodRequestId { get; set; }
+}
+
+public sealed class WalkInResultDto
+{
+    public Guid DonationId { get; set; }
+    public bool CountedTowardRequest { get; set; }
+    public string? RequestStatus { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
+/// <summary>Ma QR cua the nguoi hien (tinh nang D).</summary>
+public sealed class DonorQrDto
+{
+    public string Payload { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+}

@@ -8,11 +8,26 @@ DateTime? _date(Object? v) =>
 List<String> _strings(Object? v) =>
     ((v ?? const <Object>[]) as List).map((e) => e as String).toList();
 
+/// Ma QR the nguoi hien (tinh nang D) - GET /donors/me/qr.
+class DonorQr {
+  final String payload;
+  final DateTime expiresAt;
+
+  const DonorQr({required this.payload, required this.expiresAt});
+
+  factory DonorQr.fromJson(Map<String, dynamic> j) => DonorQr(
+        payload: (j['payload'] ?? '') as String,
+        expiresAt: _date(j['expiresAt']) ?? DateTime.now(),
+      );
+}
+
 class DonorHome {
   final String donorId;
 
   /// Noi dung ma QR, dieu phoi vien quet de xac nhan "Da hien".
+  /// Tinh nang D: ma ky so "BD1...." co han - het han thi lay ma moi.
   final String qrPayload;
+  final DateTime? qrExpiresAt;
 
   final DonorAchievement achievements;
   final BloodCompatibilityInfo compatibility;
@@ -25,6 +40,7 @@ class DonorHome {
   const DonorHome({
     required this.donorId,
     required this.qrPayload,
+    this.qrExpiresAt,
     required this.achievements,
     required this.compatibility,
     required this.shortages,
@@ -35,6 +51,7 @@ class DonorHome {
   factory DonorHome.fromJson(Map<String, dynamic> j) => DonorHome(
         donorId: j['donorId'] as String,
         qrPayload: (j['qrPayload'] ?? '') as String,
+        qrExpiresAt: _date(j['qrExpiresAt']),
         achievements: DonorAchievement.fromJson(
             (j['achievements'] ?? <String, dynamic>{}) as Map<String, dynamic>),
         compatibility: BloodCompatibilityInfo.fromJson(

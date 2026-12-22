@@ -570,47 +570,9 @@ public sealed class OfferService
             throw new InvalidOperationException(
                 $"Nguoi hien da hien ngay {donor.LastDonationDate:dd/MM/yyyy}, chua du gian cach (hien lai tu {next:dd/MM/yyyy}).");
 
-        BloodRequest? request = null;
-        if (bloodRequestId is { } rid)
-        {
-            request = await _db.BloodRequests.FirstOrDefaultAsync(r => r.Id == rid, ct);
-            if (request is null || request.HospitalId != offer.HospitalId)
-                throw new ArgumentException("Yeu cau mau khong thuoc benh vien nay.");
-            if (request.Status != RequestStatus.Open || request.UnitsFulfilled >= request.UnitsNeeded)
-                throw new InvalidOperationException("Yeu cau nay da dong hoac da du mau.");
-            // Lan hien tu dang ky la mau toan phan: chi tinh cho yeu cau mau toan phan.
-            if (request.Component != BloodComponent.WholeBlood
-                || !BloodComponents.CanReceive(request.Component, request.BloodGroup, request.RhFactor,
-                                               donor.BloodGroup, donor.RhFactor))
-                throw new ArgumentException("Nhom mau / che pham khong phu hop voi yeu cau nay.");
-        }
-
-        var donation = new Donation
-        {
-            Id = Guid.NewGuid(),
-            DonorId = donor.Id,
-            HospitalId = offer.HospitalId,
-            BloodRequestId = request?.Id,
-            DonatedAt = now,
-            VolumeMl = 350,
-            Component = BloodComponent.WholeBlood
-        };
-        _db.Donations.Add(donation);
-
-        donor.LastDonationDate = today;
-        donor.LastDonationComponent = BloodComponent.WholeBlood;
-        donor.UpdatedAt = now;
-
-        if (request is not null)
-        {
-            request.UnitsFulfilled++;
-            if (request.UnitsFulfilled >= request.UnitsNeeded)
-            {
-                // Loi goi con cho cua yeu cau duoc CallHousekeeping dong o lan quet ke.
-                request.Status = RequestStatus.Fulfilled;
-                request.ClosedAt = now;
-            }
-        }
+        // Lan hien tu dang ky la mau toan phan (dung chung voi nguoi tu den - tinh nang D).
+        var request = await WholeBloodDonation.LoadTargetAsync(_db, bloodRequestId, offer.HospitalId, donor, ct);
+        var donation = WholeBloodDonation.Record(_db, donor, offer.HospitalId, request, now);
 
         offer.Status = OfferStatus.Completed;
         offer.ClosedAt = now;

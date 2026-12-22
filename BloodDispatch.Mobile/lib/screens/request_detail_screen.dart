@@ -12,6 +12,7 @@ import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
 import '../providers/request_provider.dart';
 import 'arrival_check_in_screen.dart';
+import 'blood_test_widgets.dart';
 import 'direct_contact_bar.dart';
 import 'dispatch_result_screen.dart';
 import 'qr_scan_screen.dart';
@@ -163,6 +164,16 @@ class _Body extends StatelessWidget {
             requestId: requestId,
             request: r,
             calls: detail.awaitingReply,
+          ),
+        ],
+
+        // Tinh nang B: ghi nhom mau xet nghiem cua tung don vi da hien.
+        if (detail.donated.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xl),
+          DonatedCard(
+            requestId: requestId,
+            request: r,
+            calls: detail.donated,
           ),
         ],
 
@@ -579,9 +590,9 @@ class _ArrivalsCardState extends ConsumerState<_ArrivalsCard> {
                       Expanded(
                         child: Text(c.nameToShow, style: AppText.bodyStrong),
                       ),
-                      Pill(
+                      BloodGroupPill(
                         text: c.bloodGroupText,
-                        background: AppColors.surfaceCard,
+                        verified: c.bloodGroupVerified,
                       ),
                     ],
                   ),
@@ -739,9 +750,9 @@ class AwaitingReplyCard extends ConsumerWidget {
                       Expanded(
                         child: Text(c.nameToShow, style: AppText.bodyStrong),
                       ),
-                      Pill(
+                      BloodGroupPill(
                         text: c.bloodGroupText,
-                        background: AppColors.surfaceCard,
+                        verified: c.bloodGroupVerified,
                       ),
                     ],
                   ),
@@ -978,8 +989,10 @@ class _CallCard extends StatelessWidget {
               Expanded(
                 child: Text(call.nameToShow, style: AppText.bodySmStrong),
               ),
-              Pill(text: call.bloodGroupText,
-                  background: AppColors.surfaceCard),
+              BloodGroupPill(
+                text: call.bloodGroupText,
+                verified: call.bloodGroupVerified,
+              ),
               const SizedBox(width: AppSpacing.xs),
               Pill(
                 text: call.statusLabel,

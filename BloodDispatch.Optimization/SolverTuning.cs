@@ -28,8 +28,15 @@ public sealed record SolverTuning(
     double? RarityWeight = null,
     bool EnforceCallLimit = true,
     IReadOnlySet<Guid>? PinnedDonorIds = null,
-    ScreeningPassModel? ScreeningPass = null)
+    ScreeningPassModel? ScreeningPass = null,
+    GroupConfidenceModel? GroupConfidence = null)
 {
+    /// <summary>
+    /// g_i cua mot nguoi hien (tinh nang B). Khong bat GroupConfidence -> 1,0.
+    /// </summary>
+    public double GroupConfidenceFor(bool bloodGroupVerified)
+        => GroupConfidence?.For(bloodGroupVerified) ?? 1.0;
+
     /// <summary>
     /// q_i cua mot nguoi hien (muc 6.9). Khong bat ScreeningPass -> 1,0,
     /// tuc rang buoc C6 dung p_i nhu cu.

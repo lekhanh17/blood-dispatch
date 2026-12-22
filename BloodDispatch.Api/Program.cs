@@ -115,17 +115,26 @@ ScreeningPassModel? screeningPass = builder.Configuration.GetValue("Dispatch:Scr
         builder.Configuration.GetValue("Dispatch:ScreeningPass:RepeatRate", 0.9))
     : null;
 
+// Tinh nang B - do tin cay nhom mau g_i: nguoi chua duoc benh vien xet nghiem
+// xac minh tinh ky vong nhan UnverifiedRate (gia dinh 0,9 - xem GroupConfidenceModel).
+GroupConfidenceModel? groupConfidence = builder.Configuration.GetValue("Dispatch:GroupVerification:Enabled", false)
+    ? new GroupConfidenceModel(
+        builder.Configuration.GetValue("Dispatch:GroupVerification:UnverifiedRate", 0.9))
+    : null;
+
 tuning = tuning with
 {
     EnforceCallLimit = builder.Configuration.GetValue("Dispatch:EnforceCallLimit", true),
     PinnedDonorIds = pinnedDonorIds.ToHashSet(),
-    ScreeningPass = screeningPass
+    ScreeningPass = screeningPass,
+    GroupConfidence = groupConfidence
 };
 builder.Services.AddSingleton(tuning);
 
 // Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
 builder.Services.AddScoped<DispatchService>();
 builder.Services.AddScoped<ArrivalPrepService>();
+builder.Services.AddScoped<BloodTestService>();
 builder.Services.AddScoped<TokenService>();
 
 // --- Thong bao day ---

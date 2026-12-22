@@ -410,8 +410,8 @@ public class DirectContactApiTests
                 var c = await other.Calls.FirstAsync(x => x.Id == callId, ct);
                 c.ResponseStatus = CallResponseStatus.Declined;
                 await other.SaveChangesAsync(ct);
-                // Bo nho InMemory khong kiem concurrency token -> gia lap nhu SQL Server
-                throw new DbUpdateConcurrencyException("Loi goi vua doi trang thai");
+                // Lenh UPDATE cua may nay mang ResponseStatus cu (Pending) lam
+                // concurrency token -> khong khop -> DbUpdateConcurrencyException.
             }
             return result;
         }

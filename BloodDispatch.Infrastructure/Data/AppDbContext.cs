@@ -84,6 +84,11 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.HasIndex(d => new { d.DonorId, d.DonatedAt });
             e.HasOne(d => d.Donor).WithMany(x => x.Donations)
              .HasForeignKey(d => d.DonorId).OnDelete(DeleteBehavior.Restrict);
+
+            // Tinh nang B: hai nguoi cung ghi ket qua xet nghiem mot don vi
+            // (hoac bam hai lan) - lenh sau that bai ro rang thay vi tru don
+            // vi khoi yeu cau hai lan. Khong doi cot, chi doi cau UPDATE.
+            e.Property(d => d.TestedAt).IsConcurrencyToken();
         });
 
         b.Entity<BloodRequest>(e =>

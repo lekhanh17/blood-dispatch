@@ -5,6 +5,7 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/models.dart';
 import '../providers/request_provider.dart';
+import 'blood_test_widgets.dart';
 import 'donor_map_screen.dart';
 
 // =====================================================================
@@ -446,7 +447,11 @@ class _DonorCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
-                    Pill(text: donor.bloodGroupText),
+                    BloodGroupPill(
+                      text: donor.bloodGroupText,
+                      verified: donor.bloodGroupVerified,
+                      background: AppColors.canvas,
+                    ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xs),

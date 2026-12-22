@@ -70,6 +70,20 @@ public sealed class CallDto
     public string DisplayName { get; set; } = string.Empty;
     public string BloodGroupText { get; set; } = string.Empty;
 
+    // ---- Tinh nang B: nhom mau da xac minh ----
+
+    /// <summary>Nhom mau nguoi hien da duoc benh vien xet nghiem xac minh.</summary>
+    public bool BloodGroupVerified { get; set; }
+
+    /// <summary>Lan hien tuong ung (chi khi Status = Donated) - de ghi ket qua xet nghiem.</summary>
+    public Guid? DonationId { get; set; }
+
+    /// <summary>Nhom mau theo xet nghiem cua don vi nay. Null = chua ghi.</summary>
+    public string? TestedBloodGroupText { get; set; }
+
+    /// <summary>Don vi nay khong dung duoc cho yeu cau (sai nhom), da tru khoi so da du.</summary>
+    public bool ExcludedFromRequest { get; set; }
+
     /// <summary>Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow / HealthDeferred / CancelledByDonor / RequestClosed.</summary>
     public string Status { get; set; } = string.Empty;
 
@@ -147,4 +161,31 @@ public sealed class DirectContactResultDto
     public string? Name { get; set; }
     public ContactChannel Channel { get; set; }
     public DateTimeOffset ContactedAt { get; set; }
+}
+/// <summary>Ket qua xet nghiem nhom mau cua mot don vi (tinh nang B).</summary>
+public sealed class BloodTestDto
+{
+    public BloodGroup BloodGroup { get; set; }
+    public RhFactor RhFactor { get; set; }
+}
+
+public sealed class BloodTestResultDto
+{
+    public Guid DonationId { get; set; }
+    public string DeclaredBloodGroupText { get; set; } = string.Empty;
+    public string TestedBloodGroupText { get; set; } = string.Empty;
+
+    /// <summary>Xet nghiem trung voi nhom mau nguoi hien da khai.</summary>
+    public bool Matched { get; set; }
+
+    /// <summary>Don vi khong dung duoc cho yeu cau, da tru khoi so da du.</summary>
+    public bool ExcludedFromRequest { get; set; }
+
+    /// <summary>Yeu cau da dong vi du mau nay duoc mo lai de goi them nguoi.</summary>
+    public bool RequestReopened { get; set; }
+
+    public string? RequestStatus { get; set; }
+    public int? UnitsFulfilled { get; set; }
+    public int? UnitsNeeded { get; set; }
+    public string Message { get; set; } = string.Empty;
 }

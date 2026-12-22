@@ -57,6 +57,17 @@ public sealed class DonorCandidate
     public double ScreeningPassProbability { get; init; } = 1.0;
 
     /// <summary>
+    /// g_i - do tin cay cua nhom mau (tinh nang B). Nhom mau da duoc benh
+    /// vien xet nghiem xac minh: 1,0. Con tu khai: nho hon 1 vi nguoi khai
+    /// co the nho sai - don vi mau sai nhom khong dung duoc cho benh nhan.
+    /// Rang buoc C6 dung p_i * q_i * g_i.
+    ///
+    /// Mac dinh 1,0 = khong tinh (hanh vi cu, bo mo phong giu nguyen). API
+    /// dat gia tri khac khi bat Dispatch:GroupVerification:Enabled.
+    /// </summary>
+    public double BloodGroupConfidence { get; init; } = 1.0;
+
+    /// <summary>
     /// Che pham da hien lan gan nhat (muc 6.4) - quyet dinh gian cach toi
     /// thieu (TT26 Dieu 6 khoan 4). Null = khong ro, tinh nhu mau toan phan.
     /// </summary>
@@ -236,7 +247,8 @@ public sealed class ScoredCandidate
     /// kham). Voi q_i = 1 dung bang Probability - nhan voi 1,0 khong lam
     /// sai so dau phay dong, nen ket qua cu giu nguyen tung bit.
     /// </summary>
-    public double ExpectedYield => Probability * Donor.ScreeningPassProbability;
+    public double ExpectedYield =>
+        Probability * Donor.ScreeningPassProbability * Donor.BloodGroupConfidence;
 
     /// <summary>Ly do lua chon, hien thi tren man hinh De xuat goi.</summary>
     public string Explain()
@@ -257,6 +269,10 @@ public sealed class ScoredCandidate
         // Chi hien khi bat q_i: tat thi chuoi giai thich giu nguyen nhu cu.
         if (Donor.ScreeningPassProbability < 1.0)
             parts.Add($"kha nang dat kham {Donor.ScreeningPassProbability:P0}");
+
+        // Chi hien khi bat g_i (tinh nang B).
+        if (Donor.BloodGroupConfidence < 1.0)
+            parts.Add($"nhom mau tu khai, chua xac minh (tinh {Donor.BloodGroupConfidence:P0})");
 
         if (Donor.RecentCallCount > 0)
             parts.Add($"da goi {Donor.RecentCallCount} lan trong 30 ngay");

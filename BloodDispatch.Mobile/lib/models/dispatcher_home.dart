@@ -177,6 +177,9 @@ class ArrivalLookup {
   final String callId;
   final String donorName;
   final String donorBloodGroupText;
+
+  /// Nhom mau da duoc xet nghiem xac minh; false = tu khai (tinh nang B).
+  final bool donorBloodGroupVerified;
   final String requestBloodGroupText;
   final int unitsRemaining;
 
@@ -194,6 +197,7 @@ class ArrivalLookup {
     required this.callId,
     required this.donorName,
     required this.donorBloodGroupText,
+    this.donorBloodGroupVerified = false,
     required this.requestBloodGroupText,
     required this.unitsRemaining,
     this.expectedArrivalAt,
@@ -208,6 +212,7 @@ class ArrivalLookup {
         callId: j['callId'] as String,
         donorName: (j['donorName'] ?? '') as String,
         donorBloodGroupText: (j['donorBloodGroupText'] ?? '') as String,
+        donorBloodGroupVerified: (j['donorBloodGroupVerified'] ?? false) as bool,
         requestBloodGroupText: (j['requestBloodGroupText'] ?? '') as String,
         unitsRemaining: (j['unitsRemaining'] ?? 0) as int,
         expectedArrivalAt: j['expectedArrivalAt'] == null

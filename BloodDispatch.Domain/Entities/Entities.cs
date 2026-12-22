@@ -46,6 +46,16 @@ public class Donor
     /// </summary>
     public DateTimeOffset? DirectContactConsentAt { get; set; }
 
+    /// <summary>
+    /// Luc nhom mau duoc XAC MINH bang xet nghiem cua benh vien (ghi theo mot
+    /// lan hien - Donation.TestedAt). Null = nhom mau con la TU KHAI luc dang
+    /// ky: bo giai tinh ky vong nhan them he so GroupConfidence (mac dinh 0,9).
+    /// </summary>
+    public DateTimeOffset? BloodGroupVerifiedAt { get; set; }
+
+    /// <summary>Benh vien da xet nghiem va xac minh nhom mau gan nhat.</summary>
+    public Guid? BloodGroupVerifiedHospitalId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -77,6 +87,26 @@ public class Donation
 
     /// <summary>Che pham da hien (muc 6.4) - theo che pham cua yeu cau.</summary>
     public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
+    // ---- Ket qua xet nghiem nhom mau cua don vi nay (tinh nang B) ----
+    // Moi don vi mau deu duoc xet nghiem ABO/Rh truoc khi dua vao su dung.
+    // Ghi MOT lan; null = chua ghi ket qua.
+
+    public BloodGroup? TestedBloodGroup { get; set; }
+    public RhFactor? TestedRhFactor { get; set; }
+
+    /// <summary>Nhom mau nguoi hien dang khai luc ghi ket qua (de doi chieu ve sau).</summary>
+    public BloodGroup? DeclaredBloodGroup { get; set; }
+    public RhFactor? DeclaredRhFactor { get; set; }
+
+    public DateTimeOffset? TestedAt { get; set; }
+    public Guid? TestedByUserId { get; set; }
+
+    /// <summary>
+    /// true = nhom mau xet nghiem KHONG dung duoc cho benh nhan cua yeu cau,
+    /// don vi nay da bi tru khoi so don vi da du (UnitsFulfilled).
+    /// </summary>
+    public bool ExcludedFromRequest { get; set; }
 
     public Donor Donor { get; set; } = null!;
     public Hospital Hospital { get; set; } = null!;

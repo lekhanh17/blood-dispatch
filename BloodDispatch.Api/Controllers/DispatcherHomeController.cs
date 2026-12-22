@@ -280,7 +280,8 @@ public sealed class DispatcherHomeController : ControllerBase
                 FullName = _db.Users.Where(u => u.Id == d.UserId).Select(u => u.FullName).FirstOrDefault(),
                 d.BloodGroup,
                 d.RhFactor,
-                d.LastDonationDate
+                d.LastDonationDate,
+                GroupVerified = d.BloodGroupVerifiedAt != null
             })
             .FirstOrDefaultAsync(ct);
 
@@ -292,6 +293,7 @@ public sealed class DispatcherHomeController : ControllerBase
             CallId = hit.CallId,
             DonorName = donor?.FullName ?? "ND-" + donorId.ToString()[..8].ToUpperInvariant(),
             DonorBloodGroupText = donor is null ? string.Empty : FormatGroup(donor.BloodGroup, donor.RhFactor),
+            DonorBloodGroupVerified = donor?.GroupVerified ?? false,
             RequestBloodGroupText = FormatGroup(hit.BloodGroup, hit.RhFactor),
             UnitsRemaining = Math.Max(0, hit.UnitsNeeded - hit.UnitsFulfilled),
             ExpectedArrivalAt = ArrivalPrepService.ExpectedArrival(hit.EtaAt, hit.RespondedAt, hit.TravelTimeMinutes),

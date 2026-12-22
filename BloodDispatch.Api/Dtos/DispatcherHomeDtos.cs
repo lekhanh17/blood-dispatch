@@ -96,6 +96,13 @@ public sealed class ArrivalLookupDto
     public Guid CallId { get; set; }
     public string DonorName { get; set; } = string.Empty;
     public string DonorBloodGroupText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nhom mau da duoc benh vien xet nghiem xac minh (tinh nang B). false =
+    /// tu khai: nhan vien nen kiem tra nhom mau nhanh truoc khi lay mau.
+    /// </summary>
+    public bool DonorBloodGroupVerified { get; set; }
+
     public string RequestBloodGroupText { get; set; } = string.Empty;
     public int UnitsRemaining { get; set; }
 

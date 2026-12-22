@@ -121,6 +121,9 @@ class SelectedDonor {
   final String callId;
   final String displayName;
   final String bloodGroupText;
+
+  /// Nhom mau da duoc benh vien xet nghiem xac minh (tinh nang B).
+  final bool bloodGroupVerified;
   final double distanceKm;
   final int travelTimeMinutes;
   final double predictedProbability;
@@ -134,6 +137,7 @@ class SelectedDonor {
     required this.callId,
     required this.displayName,
     required this.bloodGroupText,
+    this.bloodGroupVerified = false,
     required this.distanceKm,
     required this.travelTimeMinutes,
     required this.predictedProbability,
@@ -148,6 +152,7 @@ class SelectedDonor {
         callId: j['callId'] as String,
         displayName: (j['displayName'] ?? '') as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        bloodGroupVerified: (j['bloodGroupVerified'] ?? false) as bool,
         distanceKm: (j['distanceKm'] as num?)?.toDouble() ?? 0,
         travelTimeMinutes: (j['travelTimeMinutes'] ?? 0) as int,
         predictedProbability: (j['predictedProbability'] as num?)?.toDouble() ?? 0,

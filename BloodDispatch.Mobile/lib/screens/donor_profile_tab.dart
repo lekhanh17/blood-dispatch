@@ -6,6 +6,7 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../providers/donor_provider.dart';
+import 'blood_test_widgets.dart';
 import 'direct_contact_consent.dart';
 import 'edit_location_screen.dart';
 import 'profile_screen.dart';
@@ -68,6 +69,15 @@ class _Body extends StatelessWidget {
                   Text(p.fullName, style: AppText.headingLg),
                   const SizedBox(height: 2),
                   Text('Nhóm máu ${p.bloodGroupText}', style: AppText.captionMd),
+                  const SizedBox(height: 2),
+                  Text(
+                    bloodGroupStatusText(p),
+                    style: AppText.captionSm.copyWith(
+                      color: p.bloodGroupVerified
+                          ? AppColors.successDeep
+                          : AppColors.mute,
+                    ),
+                  ),
                 ],
               ),
             ),

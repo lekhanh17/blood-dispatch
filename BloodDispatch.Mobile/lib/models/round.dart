@@ -36,6 +36,20 @@ class CallItem {
   final String displayName;
   final String bloodGroupText;
 
+  // ---- Tinh nang B: nhom mau da xac minh ----
+
+  /// Nhom mau nguoi hien da duoc benh vien xet nghiem xac minh.
+  final bool bloodGroupVerified;
+
+  /// Lan hien tuong ung (chi khi Donated) - de ghi ket qua xet nghiem.
+  final String? donationId;
+
+  /// Nhom mau theo xet nghiem cua don vi nay. Null = chua ghi.
+  final String? testedBloodGroupText;
+
+  /// Don vi khong dung duoc cho yeu cau (sai nhom), da tru khoi so da du.
+  final bool excludedFromRequest;
+
   /// Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow /
   /// HealthDeferred / CancelledByDonor / RequestClosed
   final String status;
@@ -90,6 +104,10 @@ class CallItem {
     required this.donorId,
     required this.displayName,
     required this.bloodGroupText,
+    this.bloodGroupVerified = false,
+    this.donationId,
+    this.testedBloodGroupText,
+    this.excludedFromRequest = false,
     required this.status,
     this.cancelReasonText,
     this.cancelledAt,
@@ -133,6 +151,13 @@ class CallItem {
   /// Da nhan loi, dang cho dieu phoi vien xac nhan tai benh vien
   bool get awaitingConfirmation => status == 'Accepted';
 
+  /// Da hien that (dieu phoi vien da xac nhan tai benh vien).
+  bool get donated => status == 'Donated';
+
+  /// Da hien, co ma lan hien va chua ghi ket qua xet nghiem nhom mau.
+  bool get needsBloodTest =>
+      donated && donationId != null && testedBloodGroupText == null;
+
   /// Duoc bam Goi / SMS / Zalo ngay bay gio.
   bool get canContact =>
       contactState == ContactStates.visible ||
@@ -158,6 +183,10 @@ class CallItem {
         donorId: j['donorId'] as String,
         displayName: (j['displayName'] ?? '') as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        bloodGroupVerified: (j['bloodGroupVerified'] ?? false) as bool,
+        donationId: j['donationId'] as String?,
+        testedBloodGroupText: j['testedBloodGroupText'] as String?,
+        excludedFromRequest: (j['excludedFromRequest'] ?? false) as bool,
         status: (j['status'] ?? 'Pending') as String,
         cancelReasonText: j['cancelReasonText'] as String?,
         cancelledAt: j['cancelledAt'] == null
@@ -312,6 +341,19 @@ class RequestDetail {
           for (final CallItem c in r.calls)
             if (c.awaitingReply) c,
       ]..sort((CallItem a, CallItem b) => a.sentAt.compareTo(b.sentAt));
+
+  /// Da hien (moi dot goi) - noi ghi ket qua xet nghiem nhom mau.
+  /// Chua ghi ket qua len dau de dieu phoi vien thay viec con lai.
+  List<CallItem> get donated => [
+        for (final CallRoundItem r in rounds)
+          for (final CallItem c in r.calls)
+            if (c.donated) c,
+      ]..sort((CallItem a, CallItem b) {
+          if (a.needsBloodTest != b.needsBloodTest) {
+            return a.needsBloodTest ? -1 : 1;
+          }
+          return a.sentAt.compareTo(b.sentAt);
+        });
 
   factory RequestDetail.fromJson(Map<String, dynamic> j) => RequestDetail(
         request:

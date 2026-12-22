@@ -195,7 +195,8 @@ public sealed class RequestsController : ControllerBase
                         c.PredictedProbability,
                         c.Score,
                         Group = c.Donor.BloodGroup,
-                        Rh = c.Donor.RhFactor
+                        Rh = c.Donor.RhFactor,
+                        GroupVerified = c.Donor.BloodGroupVerifiedAt != null
                     })
                     .ToList()
             })
@@ -238,6 +239,18 @@ public sealed class RequestsController : ControllerBase
             : await _db.Users.Where(u => contactorIds.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
 
+        // Tinh nang B: lan hien cua yeu cau nay, theo nguoi hien (moi nguoi chi
+        // duoc goi mot lan cho mot yeu cau nen nhieu nhat mot lan hien).
+        var donations = (await _db.Donations
+                .Where(d => d.BloodRequestId == id)
+                .Select(d => new
+                {
+                    d.Id, d.DonorId, d.DonatedAt, d.TestedBloodGroup, d.TestedRhFactor, d.ExcludedFromRequest
+                })
+                .ToListAsync(ct))
+            .GroupBy(d => d.DonorId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.DonatedAt).First());
+
         bool requestOpen = await _db.BloodRequests
             .AnyAsync(r => r.Id == id && r.Status == RequestStatus.Open, ct);
         var now = DateTimeOffset.Now;
@@ -276,6 +289,9 @@ public sealed class RequestsController : ControllerBase
                     // don tiep tai benh vien) - giong hanh vi truoc khi co tinh nang nay.
                     bool reveal = DirectContactPolicy.IsVisibleStatus(c.ResponseStatus)
                                   && contacts.ContainsKey(c.DonorId);
+                    var donated = c.ResponseStatus == CallResponseStatus.Donated
+                        ? donations.GetValueOrDefault(c.DonorId)
+                        : null;
 
                     return new CallDto
                     {
@@ -303,6 +319,12 @@ public sealed class RequestsController : ControllerBase
                         LastContactByName = c.LastContactByUserId is { } by
                             ? contactorNames.GetValueOrDefault(by)
                             : null,
+                        BloodGroupVerified = c.GroupVerified,
+                        DonationId = donated is not null ? donated.Id : null,
+                        TestedBloodGroupText = donated?.TestedBloodGroup is { } tg && donated.TestedRhFactor is { } tr
+                            ? BloodTestService.Format(tg, tr)
+                            : null,
+                        ExcludedFromRequest = donated?.ExcludedFromRequest ?? false,
                         SentAt = c.SentAt,
                         ExpiresAt = c.ExpiresAt,
                         RespondedAt = c.RespondedAt,

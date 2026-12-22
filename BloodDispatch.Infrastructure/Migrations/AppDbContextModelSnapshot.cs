@@ -294,14 +294,36 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<int>("Component")
                         .HasColumnType("int");
 
+                    b.Property<int?>("DeclaredBloodGroup")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DeclaredRhFactor")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("DonatedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("DonorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ExcludedFromRequest")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("HospitalId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("TestedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("TestedBloodGroup")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TestedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("TestedRhFactor")
+                        .HasColumnType("int");
 
                     b.Property<int>("VolumeMl")
                         .HasColumnType("int");
@@ -330,6 +352,12 @@ namespace BloodDispatch.Infrastructure.Migrations
 
                     b.Property<int>("BloodGroup")
                         .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("BloodGroupVerifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("BloodGroupVerifiedHospitalId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");

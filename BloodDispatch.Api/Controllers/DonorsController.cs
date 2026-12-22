@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using BloodDispatch.Api.Dtos;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Infrastructure.Data;
 using BloodDispatch.Optimization;
@@ -66,6 +67,21 @@ public sealed class DonorsController : ControllerBase
         int age = today.Year - donor.DateOfBirth.Year;
         if (donor.DateOfBirth.AddYears(age) > today) age--;
 
+        // Tinh nang B: noi xac minh + nhom mau da khai neu xet nghiem khac.
+        string? verifiedBy = donor.BloodGroupVerifiedHospitalId is { } vh
+            ? await _db.Hospitals.Where(h => h.Id == vh).Select(h => h.Name).FirstOrDefaultAsync(ct)
+            : null;
+        var lastTest = await _db.Donations
+            .Where(x => x.DonorId == donor.Id && x.TestedAt != null)
+            .OrderByDescending(x => x.TestedAt)
+            .Select(x => new { x.DeclaredBloodGroup, x.DeclaredRhFactor, x.TestedBloodGroup, x.TestedRhFactor })
+            .FirstOrDefaultAsync(ct);
+        string? declaredDiffers =
+            lastTest is { DeclaredBloodGroup: { } dg, DeclaredRhFactor: { } dr }
+            && (dg != lastTest.TestedBloodGroup || dr != lastTest.TestedRhFactor)
+                ? BloodTestService.Format(dg, dr)
+                : null;
+
         return Ok(new DonorProfileDto
         {
             DonorId = donor.Id,
@@ -85,7 +101,11 @@ public sealed class DonorsController : ControllerBase
             Latitude = donor.Location?.Y,
             Longitude = donor.Location?.X,
             AllowDirectContact = donor.DirectContactConsentAt is not null,
-            DirectContactConsentAt = donor.DirectContactConsentAt
+            DirectContactConsentAt = donor.DirectContactConsentAt,
+            BloodGroupVerified = donor.BloodGroupVerifiedAt is not null,
+            BloodGroupVerifiedAt = donor.BloodGroupVerifiedAt,
+            BloodGroupVerifiedHospitalName = verifiedBy,
+            DeclaredBloodGroupText = declaredDiffers
         });
     }
 

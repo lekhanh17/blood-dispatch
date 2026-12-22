@@ -225,6 +225,8 @@ public sealed class DispatchService
                 d.DeferredUntil,
                 d.LastDonationDate,
                 d.LastDonationComponent,
+                // Tinh nang B: nhom mau da duoc benh vien xet nghiem xac minh
+                GroupVerified = d.BloodGroupVerifiedAt != null,
                 Meters = d.Location.Distance(hospitalLocation),
                 // Lay nguyen doi tuong Point roi doc X / Y trong bo nho.
                 // Voi kieu geography cua SQL Server: X la KINH do, Y la VI do.
@@ -292,6 +294,9 @@ public sealed class DispatchService
             d => d.Id,
             d => (Lat: d.Point.Y, Lng: d.Point.X));
 
+        // Tinh nang B: de man De xuat goi danh dau nguoi da xac minh nhom mau.
+        var verifiedSet = donorRows.Where(d => d.GroupVerified).Select(d => d.Id).ToHashSet();
+
         var openRows = donorRows
             .Where(d => !calledSet.Contains(d.Id) && !busySet.Contains(d.Id))
             .ToList();
@@ -343,7 +348,9 @@ public sealed class DispatchService
                     ScreeningPassProbability =
                         _tuning.ScreeningPassFor(WeeksSince(d.LastDonationDate, today)),
                     // Muc 6.4: gian cach tinh theo loai da hien lan gan nhat.
-                    LastDonationComponent = d.LastDonationComponent
+                    LastDonationComponent = d.LastDonationComponent,
+                    // Tinh nang B: 1,0 khi chua bat Dispatch:GroupVerification.
+                    BloodGroupConfidence = _tuning.GroupConfidenceFor(d.GroupVerified)
                 }
             })
             .ToList();
@@ -610,6 +617,7 @@ public sealed class DispatchService
                 CallId = callByDonor[s.Donor.DonorId],
                 DisplayName = s.Donor.DisplayName,
                 BloodGroupText = FormatGroup(s.Donor.BloodGroup, s.Donor.RhFactor),
+                BloodGroupVerified = verifiedSet.Contains(s.Donor.DonorId),
                 DistanceKm = Math.Round(s.Donor.DistanceMeters / 1000.0, 2),
                 TravelTimeMinutes = s.Donor.TravelTimeMinutes,
                 PredictedProbability = Math.Round(s.Probability, 3),

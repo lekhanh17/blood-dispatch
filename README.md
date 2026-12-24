@@ -124,7 +124,7 @@ Chọn **một** trong hai cách:
 **Cách 1 – Dùng script**
 
 1. Trong SSMS, tạo cơ sở dữ liệu trống tên `BloodDispatch`.
-2. Chạy lần lượt `database/01_schema.sql` (tạo bảng) và `database/02_data.sql` (dữ liệu mẫu: bệnh viện, người hiến, kho máu).
+2. Chạy lần lượt 01_schema.sql, 02_data.sql, 03_cap_nhat.sql.
 
 **Cách 2 – Dùng EF Core migrations**
 

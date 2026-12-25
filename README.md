@@ -115,11 +115,11 @@ Bộ mô phỏng và máy chủ API dùng **chung một thư viện thuật toá
 
 - .NET 8 SDK, Visual Studio 2022
 - SQL Server Management Studio 
-- Flutter SDK, Android SDK, máy ảo Android **có Google Play** (để nhận thông báo đẩy)
+- Flutter SDK, Android SDK, máy ảo Android
 
 ### 5.2. Tạo cơ sở dữ liệu
 
-Chọn **một** trong hai cách:
+Chọn một trong hai cách:
 
 **Cách 1 – Dùng script**
 

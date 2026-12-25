@@ -243,27 +243,27 @@ public sealed class ScoredCandidate
     {
         var parts = new List<string>
         {
-            $"cach {Donor.DistanceMeters / 1000:F1} km",
-            $"{Donor.TravelTimeMinutes} phut di chuyen"
+            $"cách {Donor.DistanceMeters / 1000:F1} km",
+            $"{Donor.TravelTimeMinutes} phút di chuyển"
         };
 
         if (Donor.WeeksSinceLastDonation == int.MaxValue)
-            parts.Add("chua tung hien");
+            parts.Add("chưa từng hiến");
         else
-            parts.Add($"{Donor.WeeksSinceLastDonation} tuan tu lan hien truoc");
+            parts.Add($"{Donor.WeeksSinceLastDonation} tuần từ lần hiến trước");
 
-        parts.Add($"xac suat phan hoi {Probability:P0}");
+        parts.Add($"xác suất phản hồi {Probability:P0}");
 
         // Chi hien khi bat q_i: tat thi chuoi giai thich giu nguyen nhu cu.
         if (Donor.ScreeningPassProbability < 1.0)
-            parts.Add($"kha nang dat kham {Donor.ScreeningPassProbability:P0}");
+            parts.Add($"khả năng đạt khám {Donor.ScreeningPassProbability:P0}");
 
         if (Donor.RecentCallCount > 0)
-            parts.Add($"da goi {Donor.RecentCallCount} lan trong 30 ngay");
+            parts.Add($"đã gọi {Donor.RecentCallCount} lần trong 30 ngày");
         if (RarityTerm > 0)
-            parts.Add("dung nhom mau quy hon");
+            parts.Add("dùng nhóm máu quý hơn");
         if (!Donor.IsAvailable)
-            parts.Add("da tat trang thai san sang");
+            parts.Add("đã tắt trạng thái sẵn sàng");
 
         return string.Join(", ", parts);
     }

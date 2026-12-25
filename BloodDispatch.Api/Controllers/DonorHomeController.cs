@@ -64,7 +64,7 @@ public sealed class DonorHomeController : ControllerBase
             .FirstOrDefaultAsync(ct);
 
         if (donor is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         // -------------------------------------------------------------
         // 4. Tuong thich nhom mau

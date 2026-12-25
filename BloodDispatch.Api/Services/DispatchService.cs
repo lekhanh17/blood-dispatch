@@ -50,10 +50,10 @@ public sealed class DispatchService
     /// </summary>
     private static readonly (int Level, double RadiusMeters, bool SameGroupOnly, string Text)[] Ladder =
     {
-        (1, 10_000, true,  "Cung nhom mau, ban kinh 10 km"),
-        (2, 10_000, false, "Cac nhom mau tuong thich, ban kinh 10 km"),
-        (3, 25_000, false, "Cac nhom mau tuong thich, ban kinh 25 km"),
-        (4, 50_000, false, "Cac nhom mau tuong thich, ban kinh 50 km")
+        (1, 10_000, true,  "Cùng nhóm máu, bán kính 10 km"),
+        (2, 10_000, false, "Các nhóm máu tương thích, bán kính 10 km"),
+        (3, 25_000, false, "Các nhóm máu tương thích, bán kính 25 km"),
+        (4, 50_000, false, "Các nhóm máu tương thích, bán kính 50 km")
     };
 
     private const double MaxRadiusMeters = 50_000;
@@ -97,13 +97,13 @@ public sealed class DispatchService
         var request = await _db.BloodRequests
             .Include(r => r.Hospital)
             .FirstOrDefaultAsync(r => r.Id == requestId, ct)
-            ?? throw new KeyNotFoundException($"Khong tim thay yeu cau {requestId}");
+            ?? throw new KeyNotFoundException($"Không tìm thấy yêu cầu {requestId}");
 
         if (request.Status != RequestStatus.Open)
             return new DispatchResponseDto
             {
                 IsFeasible = false,
-                Message = $"Yeu cau da o trang thai {request.Status}, khong the dieu phoi tiep."
+                Message = $"Yêu cầu đã ở trạng thái {request.Status}, không thể điều phối tiếp."
             };
 
         // Nguoi da nhan loi va dang tren duong den duoc tinh nhu se co mau,
@@ -116,9 +116,9 @@ public sealed class DispatchService
             {
                 IsFeasible = true,
                 Message = onTheWay > 0
-                    ? $"Da co {onTheWay} nguoi nhan loi dang den, du so don vi con thieu. "
-                    + "Hay xac nhan Da hien hoac danh dau Khong den truoc khi goi them."
-                    : "Yeu cau da duoc dap ung du."
+                    ? $"Đã có {onTheWay} người nhận lời đang đến, đủ số đơn vị còn thiếu. "
+                    + "Hãy xác nhận Đã hiến hoặc đánh dấu Không đến trước khi gọi thêm."
+                    : "Yêu cầu đã được đáp ứng đủ."
             };
 
         // -------------------------------------------------------------
@@ -176,7 +176,7 @@ public sealed class DispatchService
                 return new DispatchResponseDto
                 {
                     IsFeasible = false,
-                    Message = "Kho vua thay doi trong luc dieu phoi. Hay bam dieu phoi lai sau it giay."
+                    Message = "Kho vừa thay đổi trong lúc điều phối. Hãy bấm điều phối lại sau ít giây."
                 };
             }
 
@@ -187,7 +187,7 @@ public sealed class DispatchService
 
         // Ghi chu ve kho, ghep vao thong bao tra ve cho dieu phoi vien
         string stockNote = fromStock > 0
-            ? $"Da lay {fromStock} don vi tu kho benh vien. "
+            ? $"Đã lấy {fromStock} đơn vị từ kho bệnh viện. "
             : string.Empty;
 
         if (remaining <= 0)
@@ -197,10 +197,10 @@ public sealed class DispatchService
                 ServedFromInventory = true,
                 IsFeasible = true,
                 EscalationLevel = 0,
-                EscalationText = "Ton kho tai cho",
+                EscalationText = "Tồn kho tại chỗ",
                 Message = onTheWay > 0
-                    ? stockNote + $"Cung voi {onTheWay} nguoi dang den la du. Khong can goi them nguoi hien."
-                    : stockNote + "Kho du mau. Khong can goi nguoi hien."
+                    ? stockNote + $"Cùng với {onTheWay} người đang đến là đủ. Không cần gọi thêm người hiến."
+                    : stockNote + "Kho đủ máu. Không cần gọi người hiến."
             };
         }
 
@@ -404,10 +404,10 @@ public sealed class DispatchService
             {
                 IsFeasible = false,
                 EscalationLevel = Ladder[^1].Level,
-                EscalationText = "Da mo rong toi da",
+                EscalationText = "Đã mở rộng tối đa",
                 Message = stockNote + (busyCompatible > 0
-                    ? $"Khong con nguoi hien nao trong ban kinh 50 km: {busyCompatible} nguoi phu hop dang co loi goi o ca khac."
-                    : "Khong co nguoi hien nao trong ban kinh 50 km."),
+                    ? $"Không còn người hiến nào trong bán kính 50 km: {busyCompatible} người phù hợp đang có lời gọi ở ca khác."
+                    : "Không có người hiến nào trong bán kính 50 km."),
                 ExclusionBreakdown = WithBusy(new List<ExclusionDto>(), busyCompatible),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct)
             };
@@ -446,8 +446,8 @@ public sealed class DispatchService
                 // Khong ai duoc chon: noi nguon thoi gian cua nhung nguoi da xet.
                 TravelTimeSource = travel.SourceFor(legs.Where(l => l.Route).Select(l => l.Id)),
                 RushHourFactor = travel.RushFactor,
-                Message = stockNote + "Khong du nguoi hien dap ung duoc yeu cau nay. "
-                        + "Can chuyen sang dieu phoi lien vien."
+                Message = stockNote + "Không đủ người hiến đáp ứng được yêu cầu này. "
+                        + "Cần chuyển sang điều phối liên viện."
             };
         }
 
@@ -557,8 +557,8 @@ public sealed class DispatchService
                 IsFeasible = false,
                 EscalationLevel = usedLevel,
                 EscalationText = usedText,
-                Message = "Mot so nguoi hien vua duoc benh vien khac goi cung luc. "
-                        + "Hay bam dieu phoi lai sau it giay."
+                Message = "Một số người hiến vừa được bệnh viện khác gọi cùng lúc. "
+                        + "Hãy bấm điều phối lại sau ít giây."
             };
         }
 
@@ -602,7 +602,7 @@ public sealed class DispatchService
             TravelTimeSource = travel.SourceFor(result.Selected.Select(x => x.Donor.DonorId)),
             RushHourFactor = travel.RushFactor,
             Message = fromStock > 0
-                ? stockNote + $"Goi nguoi hien cho {remaining} don vi con thieu."
+                ? stockNote + $"Gọi người hiến cho {remaining} đơn vị còn thiếu."
                 : null,
             Selected = result.Selected.Select(s => new SelectedDonorDto
             {
@@ -710,22 +710,22 @@ public sealed class DispatchService
         var call = await _db.Calls
             .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest).ThenInclude(b => b.Hospital)
             .FirstOrDefaultAsync(c => c.Id == callId, ct)
-            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+            ?? throw new KeyNotFoundException($"Không tìm thấy lời gọi {callId}");
 
         // Chong IDOR: chi chinh chu moi phan hoi duoc loi goi cua minh.
         // Tra ve "khong tim thay" chu khong phai "khong co quyen", de nguoi
         // la khong do duoc ma nao ton tai ma nao khong.
         if (callerDonorId is { } owner && call.DonorId != owner)
-            throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+            throw new KeyNotFoundException($"Không tìm thấy lời gọi {callId}");
 
         if (call.ResponseStatus != CallResponseStatus.Pending)
-            throw new InvalidOperationException("Loi goi nay da duoc phan hoi truoc do.");
+            throw new InvalidOperationException("Lời gọi này đã được phản hồi trước đó.");
 
         if (call.ExpiresAt < now)
         {
             call.ResponseStatus = CallResponseStatus.Expired;
             await SaveCallStatusAsync(ct);
-            throw new InvalidOperationException("Loi goi nay da het han.");
+            throw new InvalidOperationException("Lời gọi này đã hết hạn.");
         }
 
         var request = call.CallRound.BloodRequest;
@@ -737,7 +737,7 @@ public sealed class DispatchService
             call.ResponseStatus = CallResponseStatus.Expired;
             await SaveCallStatusAsync(ct);
             throw new InvalidOperationException(
-                "Yeu cau nay da du mau hoac da dong. Cam on ban!");
+                "Yêu cầu này đã đủ máu hoặc đã đóng. Cảm ơn bạn!");
         }
 
         if (!accept)
@@ -790,7 +790,7 @@ public sealed class DispatchService
             call.ResponseStatus = CallResponseStatus.Expired;
             await SaveCallStatusAsync(ct);
             throw new InvalidOperationException(
-                "Da co du nguoi nhan loi cho ca nay. Cam on ban!");
+                "Đã có đủ người nhận lời cho ca này. Cảm ơn bạn!");
         }
 
         call.ResponseStatus = CallResponseStatus.Accepted;
@@ -900,26 +900,26 @@ public sealed class DispatchService
         Guid callId, Guid callerDonorId, string reasonCode, CancellationToken ct = default)
     {
         if (!CallCancelReasons.IsValid(reasonCode))
-            throw new ArgumentException("Ly do huy khong hop le.", nameof(reasonCode));
+            throw new ArgumentException("Lý do hủy không hợp lệ.", nameof(reasonCode));
 
         var now = DateTimeOffset.Now;
 
         var call = await _db.Calls
             .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest).ThenInclude(b => b.Hospital)
             .FirstOrDefaultAsync(c => c.Id == callId, ct)
-            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+            ?? throw new KeyNotFoundException($"Không tìm thấy lời gọi {callId}");
 
         // Chong IDOR giong RespondAsync: loi goi cua nguoi khac thi tra ve
         // "khong tim thay", khong de lo ma nao ton tai.
         if (call.DonorId != callerDonorId)
-            throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+            throw new KeyNotFoundException($"Không tìm thấy lời gọi {callId}");
 
         // Chi huy duoc khi DANG tren duong den. Da hien roi (Donated) thi
         // huy se lam sai so don vi; chua nhan loi (Pending) thi dung nut
         // Tu choi; da bi danh dau Khong den thi khong con gi de huy.
         if (call.ResponseStatus != CallResponseStatus.Accepted)
             throw new InvalidOperationException(
-                "Chi huy duoc loi goi ban da nhan va dang tren duong den.");
+                "Chỉ hủy được lời gọi bạn đã nhận và đang trên đường đến.");
 
         call.ResponseStatus = CallResponseStatus.CancelledByDonor;
         call.CancelledAt = now;
@@ -965,11 +965,11 @@ public sealed class DispatchService
             .Include(c => c.CallRound).ThenInclude(r => r.BloodRequest)
             .FirstOrDefaultAsync(c => c.Id == callId
                                    && c.CallRound.BloodRequestId == requestId, ct)
-            ?? throw new KeyNotFoundException($"Khong tim thay loi goi {callId}");
+            ?? throw new KeyNotFoundException($"Không tìm thấy lời gọi {callId}");
 
         if (call.ResponseStatus != CallResponseStatus.Accepted)
             throw new InvalidOperationException(
-                "Chi xac nhan duoc loi goi dang o trang thai Da nhan loi.");
+                "Chỉ xác nhận được lời gọi đang ở trạng thái Đã nhận lời.");
 
         return (call, call.CallRound.BloodRequest);
     }
@@ -992,7 +992,7 @@ public sealed class DispatchService
         catch (DbUpdateConcurrencyException)
         {
             throw new InvalidOperationException(
-                "Trang thai loi goi vua duoc cap nhat o noi khac. Hay tai lai roi thu lai.");
+                "Trạng thái lời gọi vừa được cập nhật ở nơi khác. Hãy tải lại rồi thử lại.");
         }
     }
 
@@ -1016,7 +1016,7 @@ public sealed class DispatchService
         var r = await _db.BloodRequests
             .Include(x => x.Hospital)
             .FirstOrDefaultAsync(x => x.Id == requestId, ct)
-            ?? throw new KeyNotFoundException($"Khong tim thay yeu cau {requestId}");
+            ?? throw new KeyNotFoundException($"Không tìm thấy yêu cầu {requestId}");
 
         var callStats = await _db.Calls
             .Where(c => c.CallRound.BloodRequestId == requestId)
@@ -1175,7 +1175,7 @@ public sealed class DispatchService
             breakdown.Add(new ExclusionDto
             {
                 Reason = BusyReason,
-                ReasonText = "Dang co loi goi o ca khac (dang den hoac cho tra loi)",
+                ReasonText = "Đang có lời gọi ở ca khác (đang đến hoặc chờ trả lời)",
                 Count = busyCount
             });
         return breakdown;
@@ -1186,13 +1186,13 @@ public sealed class DispatchService
 
     private static string DescribeReason(ExclusionReason r) => r switch
     {
-        ExclusionReason.BloodIncompatible => "Nhom mau khong tuong thich",
-        ExclusionReason.DonationGapNotMet => "Chua du khoang cach giua hai lan hien",
-        ExclusionReason.CannotArriveInTime => "Khong kip den truoc han chot",
-        ExclusionReason.HealthNotEligible => "Khong du dieu kien suc khoe",
-        ExclusionReason.AgeOutOfRange => "Tuoi ngoai khoang cho phep",
-        ExclusionReason.UnderWeight => "Khong du can nang",
-        ExclusionReason.CallLimitReached => "Da cham tran so loi goi trong 30 ngay",
+        ExclusionReason.BloodIncompatible => "Nhóm máu không tương thích",
+        ExclusionReason.DonationGapNotMet => "Chưa đủ khoảng cách giữa hai lần hiến",
+        ExclusionReason.CannotArriveInTime => "Không kịp đến trước hạn chót",
+        ExclusionReason.HealthNotEligible => "Không đủ điều kiện sức khỏe",
+        ExclusionReason.AgeOutOfRange => "Tuổi ngoài khoảng cho phép",
+        ExclusionReason.UnderWeight => "Không đủ cân nặng",
+        ExclusionReason.CallLimitReached => "Đã chạm trần số lời gọi trong 30 ngày",
         _ => r.ToString()
     };
 

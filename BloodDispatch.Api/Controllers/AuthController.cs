@@ -72,22 +72,22 @@ public sealed class AuthController : ControllerBase
         [FromBody] RegisterDto dto, CancellationToken ct)
     {
         if (await _users.FindByEmailAsync(dto.Email) is not null)
-            return Conflict(new { message = "Email nay da duoc dang ky." });
+            return Conflict(new { message = "Email này đã được đăng ký." });
 
         var today = DateOnly.FromDateTime(DateTime.Today);
         int age = today.Year - dto.DateOfBirth.Year;
         if (dto.DateOfBirth.AddYears(age) > today) age--;
 
         if (age is < 18 or > 60)
-            return BadRequest(new { message = "Nguoi hien mau phai tu 18 den 60 tuoi." });
+            return BadRequest(new { message = "Người hiến máu phải từ 18 đến 60 tuổi." });
 
         // Cung nguong voi rang buoc C4 cua bo giai: nu 42 kg, nam 45 kg.
         decimal minWeight = new SolverOptions().MinWeightFor(dto.Gender);
         if (dto.WeightKg < minWeight)
-            return BadRequest(new { message = $"Can nang toi thieu la {minWeight:0} kg." });
+            return BadRequest(new { message = $"Cân nặng tối thiểu là {minWeight:0} kg." });
 
         if (dto.Latitude is < 8 or > 24 || dto.Longitude is < 102 or > 110)
-            return BadRequest(new { message = "Toa do khong nam trong lanh tho Viet Nam." });
+            return BadRequest(new { message = "Tọa độ không nằm trong lãnh thổ Việt Nam." });
 
         var user = new ApplicationUser
         {
@@ -110,7 +110,7 @@ public sealed class AuthController : ControllerBase
             await tx.RollbackAsync(ct);
             return BadRequest(new
             {
-                message = "Khong tao duoc tai khoan.",
+                message = "Không tạo được tài khoản.",
                 errors = created.Errors.Select(e => e.Description)
             });
         }
@@ -152,10 +152,10 @@ public sealed class AuthController : ControllerBase
         // Cung mot thong bao cho ca hai truong hop sai email va sai mat khau.
         // Noi ro "email khong ton tai" la giup ke tan cong do duoc tai khoan nao co that.
         if (user is null || !await _users.CheckPasswordAsync(user, dto.Password))
-            return Unauthorized(new { message = "Email hoac mat khau khong dung." });
+            return Unauthorized(new { message = "Email hoặc mật khẩu không đúng." });
 
         if (await _users.IsLockedOutAsync(user))
-            return Unauthorized(new { message = "Tai khoan dang bi khoa tam thoi." });
+            return Unauthorized(new { message = "Tài khoản đang bị khóa tạm thời." });
 
         var donorId = await _db.Donors
             .Where(d => d.UserId == user.Id)
@@ -176,10 +176,10 @@ public sealed class AuthController : ControllerBase
     {
         var user = await _users.FindByIdAsync(dto.UserId.ToString());
         if (user is null)
-            return Unauthorized(new { message = "Phien dang nhap khong hop le." });
+            return Unauthorized(new { message = "Phiên đăng nhập không hợp lệ." });
 
         if (!await _tokens.ValidateRefreshTokenAsync(user, dto.RefreshToken))
-            return Unauthorized(new { message = "Refresh token khong hop le hoac da het han." });
+            return Unauthorized(new { message = "Refresh token không hợp lệ hoặc đã hết hạn." });
 
         var donorId = await _db.Donors
             .Where(d => d.UserId == user.Id)
@@ -197,7 +197,7 @@ public sealed class AuthController : ControllerBase
         var user = await _users.GetUserAsync(User);
         if (user is not null) await _tokens.RevokeRefreshTokenAsync(user);
 
-        return Ok(new { message = "Da dang xuat." });
+        return Ok(new { message = "Đã đăng xuất." });
     }
 
     // =================================================================
@@ -225,7 +225,7 @@ public sealed class AuthController : ControllerBase
     {
         var generic = Ok(new
         {
-            message = "Neu email nay da dang ky, ma xac nhan da duoc gui. Vui long kiem tra hop thu."
+            message = "Nếu email này đã đăng ký, mã xác nhận đã được gửi. Vui lòng kiểm tra hộp thư."
         });
 
         var email = (dto.Email ?? string.Empty).Trim();
@@ -272,14 +272,14 @@ public sealed class AuthController : ControllerBase
     public async Task<IActionResult> ResetPassword(
         [FromBody] ResetPasswordDto dto, CancellationToken ct)
     {
-        const string invalid = "Ma xac nhan khong dung hoac da het han.";
+        const string invalid = "Mã xác nhận không đúng hoặc đã hết hạn.";
 
         var user = await _users.FindByEmailAsync((dto.Email ?? string.Empty).Trim());
         if (user is null)
             return BadRequest(new { message = invalid });
 
         if (await _users.IsLockedOutAsync(user))
-            return BadRequest(new { message = "Nhap sai qua nhieu lan. Vui long thu lai sau 15 phut." });
+            return BadRequest(new { message = "Nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút." });
 
         var code = (dto.Code ?? string.Empty).Trim();
         bool valid = code.Length == 6 && await _users.VerifyUserTokenAsync(
@@ -300,7 +300,7 @@ public sealed class AuthController : ControllerBase
         if (!result.Succeeded)
             return BadRequest(new
             {
-                message = "Mat khau moi khong hop le.",
+                message = "Mật khẩu mới không hợp lệ.",
                 errors = result.Errors.Select(e => e.Description)
             });
 
@@ -311,7 +311,7 @@ public sealed class AuthController : ControllerBase
 
         LastCodeSent.TryRemove(user.Id.ToString(), out _);
 
-        return Ok(new { message = "Da dat lai mat khau. Vui long dang nhap bang mat khau moi." });
+        return Ok(new { message = "Đã đặt lại mật khẩu. Vui lòng đăng nhập bằng mật khẩu mới." });
     }
 
     // -----------------------------------------------------------------

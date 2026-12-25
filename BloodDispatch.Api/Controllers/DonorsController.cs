@@ -50,7 +50,7 @@ public sealed class DonorsController : ControllerBase
 
         var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
         if (donor is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         var today = DateOnly.FromDateTime(DateTime.Today);
         var since = DateTimeOffset.Now.AddDays(-30);
@@ -101,7 +101,7 @@ public sealed class DonorsController : ControllerBase
 
         var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
         if (donor is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         donor.IsAvailable = dto.IsAvailable;
         donor.UpdatedAt = DateTimeOffset.Now;
@@ -111,8 +111,8 @@ public sealed class DonorsController : ControllerBase
         {
             isAvailable = donor.IsAvailable,
             message = donor.IsAvailable
-                ? "Ban dang o trang thai san sang nhan loi goi."
-                : "Da tat trang thai san sang."
+                ? "Bạn đang ở trạng thái sẵn sàng nhận lời gọi."
+                : "Đã tắt trạng thái sẵn sàng."
         });
     }
 
@@ -123,7 +123,7 @@ public sealed class DonorsController : ControllerBase
         [FromBody] RegisterDeviceDto dto, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(dto.FcmToken))
-            return BadRequest(new { message = "Thieu ma thiet bi." });
+            return BadRequest(new { message = "Thiếu mã thiết bị." });
 
         var userId = GetUserId();
 
@@ -145,7 +145,7 @@ public sealed class DonorsController : ControllerBase
         device.LastSeenAt = DateTimeOffset.Now;
         await _db.SaveChangesAsync(ct);
 
-        return Ok(new { message = "Da dang ky thiet bi." });
+        return Ok(new { message = "Đã đăng ký thiết bị." });
     }
 
     // -----------------------------------------------------------------
@@ -154,6 +154,6 @@ public sealed class DonorsController : ControllerBase
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         return Guid.TryParse(claim, out var id)
             ? id
-            : throw new UnauthorizedAccessException("Token khong chua danh tinh hop le.");
+            : throw new UnauthorizedAccessException("Token không chứa danh tính hợp lệ.");
     }
 }

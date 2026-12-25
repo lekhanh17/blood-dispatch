@@ -21,7 +21,7 @@ Map<String, dynamic> _resultJson({
     'servedFromInventory': false,
     'isFeasible': feasible,
     'escalationLevel': 1,
-    'escalationText': 'Cung nhom mau, ban kinh 10 km',
+    'escalationText': 'Cùng nhóm máu, bán kính 10 km',
     'hospitalLatitude': 10.757,
     'hospitalLongitude': 106.66,
     'searchRadiusMeters': 10000,

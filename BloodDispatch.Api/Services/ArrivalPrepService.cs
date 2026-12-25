@@ -98,7 +98,7 @@ public sealed class ArrivalPrepService
     {
         // Kiem tra dau vao truoc khi dung toi CSDL.
         if (!dto.Consent)
-            throw new ArgumentException("Hay tich o xac nhan truoc khi gui phieu.");
+            throw new ArgumentException("Hãy tích ô xác nhận trước khi gửi phiếu.");
 
         var error = PreScreeningForm.Validate(dto.Answers);
         if (error is not null) throw new ArgumentException(error);
@@ -181,7 +181,7 @@ public sealed class ArrivalPrepService
                     : new { c.PreScreening.FormVersion, c.PreScreening.AnswersJson, c.PreScreening.SubmittedAt }
             })
             .FirstOrDefaultAsync(ct)
-            ?? throw new KeyNotFoundException("Khong tim thay loi goi nay.");
+            ?? throw new KeyNotFoundException("Không tìm thấy lời gọi này.");
 
         if (row.P is null) return null;
 
@@ -202,7 +202,7 @@ public sealed class ArrivalPrepService
     {
         if (minutes < MinEtaMinutes || minutes > MaxEtaMinutes)
             throw new ArgumentException(
-                $"So phut phai tu {MinEtaMinutes} den {MaxEtaMinutes}.");
+                $"Số phút phải từ {MinEtaMinutes} đến {MaxEtaMinutes}.");
 
         var call = await LoadLiveCallAsync(callId, callerDonorId, includePreScreening: false, ct);
         var request = call.CallRound.BloodRequest;
@@ -245,12 +245,12 @@ public sealed class ArrivalPrepService
         if (includePreScreening) q = q.Include(c => c.PreScreening);
 
         var call = await q.FirstOrDefaultAsync(c => c.Id == callId && c.DonorId == callerDonorId, ct)
-            ?? throw new KeyNotFoundException("Khong tim thay loi goi nay.");
+            ?? throw new KeyNotFoundException("Không tìm thấy lời gọi này.");
 
         if (call.ResponseStatus != CallResponseStatus.Accepted
             || call.CallRound.BloodRequest.Status != RequestStatus.Open)
             throw new InvalidOperationException(
-                "Loi goi nay khong con o trang thai dang den nen khong cap nhat duoc.");
+                "Lời gọi này không còn ở trạng thái đang đến nên không cập nhật được.");
 
         return call;
     }
@@ -270,7 +270,7 @@ public sealed class ArrivalPrepService
         {
             _db.ChangeTracker.Clear();
             throw new InvalidOperationException(
-                "Loi goi vua duoc cap nhat o noi khac. Hay tai lai roi thu lai.");
+                "Lời gọi vừa được cập nhật ở nơi khác. Hãy tải lại rồi thử lại.");
         }
     }
 

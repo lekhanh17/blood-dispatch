@@ -126,37 +126,37 @@ public static class PreScreeningForm
 
     // -----------------------------------------------------------------
     /// <summary>
-    /// Kiem tra cau tra loi. Tra ve thong bao loi (khong dau, nhu cac loi
+    /// Kiem tra cau tra loi. Tra ve thong bao loi (co dau, nhu cac loi
     /// khac cua may chu), hoac null neu hop le. Moi cau phai duoc tra loi,
     /// ma cau hoi/lua chon phai co that, khong co cau hoi la.
     /// </summary>
     public static string? Validate(IReadOnlyDictionary<string, List<string>>? answers)
     {
         if (answers is null || answers.Count == 0)
-            return "Hay tra loi cac cau hoi trong phieu.";
+            return "Hãy trả lời các câu hỏi trong phiếu.";
 
         foreach (var key in answers.Keys)
             if (Questions.All(q => q.Id != key))
-                return "Phieu co cau hoi khong hop le.";
+                return "Phiếu có câu hỏi không hợp lệ.";
 
         foreach (var q in Questions)
         {
             if (!answers.TryGetValue(q.Id, out var picked) || picked is null || picked.Count == 0)
-                return "Hay tra loi day du cac cau hoi trong phieu.";
+                return "Hãy trả lời đầy đủ các câu hỏi trong phiếu.";
 
             if (picked.Distinct().Count() != picked.Count)
-                return "Phieu co lua chon bi lap.";
+                return "Phiếu có lựa chọn bị lặp.";
 
             foreach (var code in picked)
                 if (q.Options.All(o => o.Code != code))
-                    return "Phieu co cau tra loi khong hop le.";
+                    return "Phiếu có câu trả lời không hợp lệ.";
 
             if (q.Kind == PreScreeningKind.Single && picked.Count != 1)
-                return "Cau hoi nay chi duoc chon mot dap an.";
+                return "Câu hỏi này chỉ được chọn một đáp án.";
 
             bool hasExclusive = q.Options.Any(o => o.Exclusive && picked.Contains(o.Code));
             if (hasExclusive && picked.Count > 1)
-                return "Khong the vua chon 'khong co' vua chon bieu hien khac.";
+                return "Không thể vừa chọn 'không có' vừa chọn biểu hiện khác.";
         }
 
         return null;

@@ -20,7 +20,7 @@ class _FakeRepo extends DonorRepository {
 
   @override
   Future<void> cancelCall(String callId, String reasonCode) async {
-    if (failCancel) throw Exception('Chi huy duoc loi goi ban da nhan.');
+    if (failCancel) throw Exception('Chỉ hủy được lời gọi bạn đã nhận.');
     cancelled.add((callId, reasonCode));
   }
 }
@@ -164,6 +164,6 @@ void main() {
     await tester.tap(find.text('Báo hủy'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Chi huy duoc loi goi ban da nhan.'), findsOneWidget);
+    expect(find.text('Chỉ hủy được lời gọi bạn đã nhận.'), findsOneWidget);
   });
 }

@@ -55,7 +55,7 @@ public sealed class AiPerformanceController : ControllerBase
         [FromQuery] int days = 90, [FromQuery] Guid? hospitalId = null, CancellationToken ct = default)
     {
         if (days is < 1 or > 3650)
-            return BadRequest(new { message = "So ngay phai tu 1 den 3650." });
+            return BadRequest(new { message = "Số ngày phải từ 1 đến 3650." });
 
         // --- Pham vi: Dispatcher chi thay benh vien minh ---
         Guid? hid;
@@ -71,7 +71,7 @@ public sealed class AiPerformanceController : ControllerBase
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
-                message = "Tai khoan dieu phoi vien nay chua duoc gan benh vien."
+                message = "Tài khoản điều phối viên này chưa được gán bệnh viện."
             });
         }
 
@@ -108,7 +108,7 @@ public sealed class AiPerformanceController : ControllerBase
 
         string hospitalName = hid is { } hh
             ? await _db.Hospitals.Where(x => x.Id == hh).Select(x => x.Name).FirstOrDefaultAsync(ct) ?? string.Empty
-            : "Tat ca benh vien";
+            : "Tất cả bệnh viện";
 
         return Ok(new AiPerformanceDto
         {

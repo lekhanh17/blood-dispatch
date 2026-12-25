@@ -78,22 +78,22 @@ public sealed class RequestsController : ControllerBase
             if (dto.HospitalId != mine)
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
-                    message = "Chi duoc tao yeu cau mau cho benh vien minh truc thuoc."
+                    message = "Chỉ được tạo yêu cầu máu cho bệnh viện mình trực thuộc."
                 });
         }
 
         if (dto.UnitsNeeded is < 1 or > 20)
-            return BadRequest(new { message = "So don vi mau phai tu 1 den 20." });
+            return BadRequest(new { message = "Số đơn vị máu phải từ 1 đến 20." });
 
         if (!Enum.IsDefined(dto.Component))
-            return BadRequest(new { message = "Che pham khong hop le." });
+            return BadRequest(new { message = "Chế phẩm không hợp lệ." });
 
         if (dto.Deadline <= DateTimeOffset.Now)
-            return BadRequest(new { message = "Han chot phai o tuong lai." });
+            return BadRequest(new { message = "Hạn chót phải ở tương lai." });
 
         var hospitalExists = await _db.Hospitals.AnyAsync(h => h.Id == dto.HospitalId, ct);
         if (!hospitalExists)
-            return BadRequest(new { message = "Khong tim thay benh vien." });
+            return BadRequest(new { message = "Không tìm thấy bệnh viện." });
 
         var request = new BloodRequest
         {
@@ -470,13 +470,13 @@ public sealed class RequestsController : ControllerBase
     /// ke xau do duoc benh vien nao dang co ca kho mau.
     /// </summary>
     private ActionResult NotFoundRequest(Guid id)
-        => NotFound(new { message = $"Khong tim thay yeu cau {id}" });
+        => NotFound(new { message = $"Không tìm thấy yêu cầu {id}" });
 
     private ActionResult NoHospitalAssigned()
         => StatusCode(StatusCodes.Status403Forbidden, new
         {
-            message = "Tai khoan dieu phoi vien nay chua duoc gan benh vien. "
-                    + "Lien he quan tri vien de duoc phan cong."
+            message = "Tài khoản điều phối viên này chưa được gán bệnh viện. "
+                    + "Liên hệ quản trị viên để được phân công."
         });
 
     private Guid GetCurrentUserId()

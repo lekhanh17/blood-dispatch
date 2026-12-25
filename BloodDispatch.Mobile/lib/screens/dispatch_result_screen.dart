@@ -344,10 +344,6 @@ class _SolverStats extends StatelessWidget {
             label: 'Ngưỡng tối thiểu (ràng buộc C6)',
             value: '${result.requiredExpectedUnits.toStringAsFixed(2)} đơn vị',
           ),
-          _StatRow(
-            label: 'Tổng chi phí làm phiền',
-            value: result.totalCost.toStringAsFixed(2),
-          ),
         ],
       ),
     );

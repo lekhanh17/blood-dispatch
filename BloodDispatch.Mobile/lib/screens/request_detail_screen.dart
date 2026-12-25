@@ -805,7 +805,6 @@ class _RoundSummary extends StatelessWidget {
               '${round.expectedUnits.toStringAsFixed(2)} đơn vị'),
           _row('Ngưỡng tối thiểu (C6)',
               '${round.requiredExpectedUnits.toStringAsFixed(2)} đơn vị'),
-          _row('Tổng chi phí làm phiền', round.totalCost.toStringAsFixed(2)),
         ],
       ),
     );

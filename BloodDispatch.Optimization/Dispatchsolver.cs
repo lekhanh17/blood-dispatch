@@ -293,7 +293,7 @@ public sealed class DispatchSolver
     // Ràng buộc cứng C1 - C4.
     // KHÔNG BAO GIỜ được nới lỏng các ràng buộc này ở bất kỳ bậc leo thang
     // nào. Đặc biệt là C2 (giãn cách hiến máu): đó là ràng buộc y tế bảo vệ
-    // sức khỏe của chính người hiến.
+    // sức khỏe của người hiến.
     // -----------------------------------------------------------------
     private static ExclusionReason CheckHardConstraints(
         DonorCandidate d, BloodRequestInput r, SolverOptions o, DateTimeOffset now)
@@ -306,8 +306,7 @@ public sealed class DispatchSolver
         }
         else if (!BloodComponents.CanReceive(r.Component, r.BloodGroup, r.RhFactor, d.BloodGroup, d.RhFactor))
         {
-            // Muc 6.4: quy tac tuong thich tuy che pham (huyet tuong nguoc
-            // voi hong cau). Mau toan phan van dung bang hong cau nhu cu.
+            // Muc 6.4: quy tac tuong thich tuy che pham (huyet tuong nguoc voi hong cau). Mau toan phan van dung bang hong cau nhu cu.
             return ExclusionReason.BloodIncompatible;
         }
 
@@ -329,7 +328,7 @@ public sealed class DispatchSolver
         var arrival = now.AddMinutes(d.TravelTimeMinutes + o.PrepMinutes);
         if (arrival > r.Deadline) return ExclusionReason.CannotArriveInTime;
 
-        // C5a - trần số lời gọi mỗi người trong 30 ngày (có thể tắt trong cấu hình)
+        // C5a - trần số lời gọi mỗi người trong 30 ngày
         if (o.EnforceCallLimit && d.RecentCallCount >= o.MaxCallsPer30Days)
             return ExclusionReason.CallLimitReached;
 

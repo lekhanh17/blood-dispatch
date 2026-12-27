@@ -71,6 +71,14 @@ public sealed class AuthController : ControllerBase
     public async Task<ActionResult<AuthResultDto>> Register(
         [FromBody] RegisterDto dto, CancellationToken ct)
     {
+        // Kiem dau vao truoc khi dung toi CSDL.
+        if (ProfileRules.NameProblem(dto.FullName) is { } nameProblem)
+            return BadRequest(new { message = nameProblem });
+        if (ProfileRules.BloodProblem(dto.BloodGroup, dto.RhFactor) is { } bloodProblem)
+            return BadRequest(new { message = bloodProblem });
+        if (!Enum.IsDefined(dto.Gender))
+            return BadRequest(new { message = "Giới tính không hợp lệ." });
+
         if (await _users.FindByEmailAsync(dto.Email) is not null)
             return Conflict(new { message = "Email này đã được đăng ký." });
 
@@ -85,8 +93,10 @@ public sealed class AuthController : ControllerBase
         decimal minWeight = new SolverOptions().MinWeightFor(dto.Gender);
         if (dto.WeightKg < minWeight)
             return BadRequest(new { message = $"Cân nặng tối thiểu là {minWeight:0} kg." });
+        if (dto.WeightKg > ProfileRules.MaxWeightKg)
+            return BadRequest(new { message = $"Cân nặng tối đa là {ProfileRules.MaxWeightKg:0} kg." });
 
-        if (dto.Latitude is < 8 or > 24 || dto.Longitude is < 102 or > 110)
+        if (!ProfileRules.InVietnam(dto.Latitude, dto.Longitude))
             return BadRequest(new { message = "Tọa độ không nằm trong lãnh thổ Việt Nam." });
 
         var user = new ApplicationUser
@@ -95,7 +105,7 @@ public sealed class AuthController : ControllerBase
             UserName = dto.Email,
             Email = dto.Email,
             PhoneNumber = dto.PhoneNumber,
-            FullName = dto.FullName,
+            FullName = dto.FullName.Trim(),
             CreatedAt = DateTimeOffset.Now
         };
 
@@ -127,7 +137,7 @@ public sealed class AuthController : ControllerBase
             Gender = dto.Gender,
             WeightKg = dto.WeightKg,
             Location = Geo.CreatePoint(new Coordinate(dto.Longitude, dto.Latitude)),
-            AddressText = dto.AddressText,
+            AddressText = ProfileRules.CleanAddress(dto.AddressText),
             IsAvailable = true,
             HealthEligible = true,
             LastDonationDate = null,
@@ -153,11 +163,25 @@ public sealed class AuthController : ControllerBase
 
         // Cung mot thong bao cho ca hai truong hop sai email va sai mat khau.
         // Noi ro "email khong ton tai" la giup ke tan cong do duoc tai khoan nao co that.
-        if (user is null || !await _users.CheckPasswordAsync(user, dto.Password))
-            return Unauthorized(new { message = "Email hoặc mật khẩu không đúng." });
+        const string wrong = "Email hoặc mật khẩu không đúng.";
+        const string locked = "Nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.";
 
-        if (await _users.IsLockedOutAsync(user))
-            return Unauthorized(new { message = "Tài khoản đang bị khóa tạm thời." });
+        if (user is null) return Unauthorized(new { message = wrong });
+
+        // Kiem khoa TRUOC khi kiem mat khau: dang bi khoa thi thu dung hay sai
+        // deu nhu nhau, ke do mat khau khong biet duoc minh da doan trung.
+        if (await _users.IsLockedOutAsync(user)) return Unauthorized(new { message = locked });
+
+        if (!await _users.CheckPasswordAsync(user, dto.Password))
+        {
+            // UserManager.CheckPasswordAsync KHONG tu dem (SignInManager moi
+            // dem). Khong goi dong nay thi cau hinh Lockout trong Program.cs vo
+            // tac dung va doan mat khau duoc khong gioi han.
+            await _users.AccessFailedAsync(user);
+            return Unauthorized(new { message = await _users.IsLockedOutAsync(user) ? locked : wrong });
+        }
+
+        if (user.AccessFailedCount > 0) await _users.ResetAccessFailedCountAsync(user);
 
         var donorId = await _db.Donors
             .Where(d => d.UserId == user.Id)

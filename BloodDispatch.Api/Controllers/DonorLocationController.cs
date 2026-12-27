@@ -1,4 +1,5 @@
 ﻿using System.Security.Claims;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -36,7 +37,7 @@ public sealed class DonorLocationController : ControllerBase
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         if (!Guid.TryParse(claim, out var userId)) return Unauthorized();
 
-        if (dto.Latitude is < 8 or > 24 || dto.Longitude is < 102 or > 110)
+        if (!ProfileRules.InVietnam(dto.Latitude, dto.Longitude))
             return BadRequest(new { message = "Tọa độ không nằm trong lãnh thổ Việt Nam." });
 
         var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
@@ -45,7 +46,7 @@ public sealed class DonorLocationController : ControllerBase
 
         // Coordinate nhan (X = kinh do, Y = vi do) - nguoc thu tu thuong noi
         donor.Location = Geo.CreatePoint(new Coordinate(dto.Longitude, dto.Latitude));
-        donor.AddressText = (dto.AddressText ?? string.Empty).Trim();
+        donor.AddressText = ProfileRules.CleanAddress(dto.AddressText);
         donor.UpdatedAt = DateTimeOffset.Now;
 
         await _db.SaveChangesAsync(ct);

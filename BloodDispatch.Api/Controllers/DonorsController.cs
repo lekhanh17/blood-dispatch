@@ -179,8 +179,9 @@ public sealed class DonorsController : ControllerBase
     public async Task<IActionResult> RegisterDevice(
         [FromBody] RegisterDeviceDto dto, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(dto.FcmToken))
-            return BadRequest(new { message = "Thiếu mã thiết bị." });
+        if (string.IsNullOrWhiteSpace(dto.FcmToken) || dto.FcmToken.Length > 500
+            || dto.Platform is { Length: > 20 })
+            return BadRequest(new { message = "Mã thiết bị không hợp lệ." });
 
         var userId = GetUserId();
 

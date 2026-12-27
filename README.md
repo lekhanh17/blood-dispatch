@@ -55,7 +55,9 @@ Các ràng buộc y tế theo **Thông tư 26/2013/TT-BYT** được lọc cứn
 - Nhận lời gọi hiến máu qua **thông báo đẩy**; nhận lời hoặc từ chối.
 - **Tự khai sức khỏe** trước khi nhận lời. Hệ thống tự tạm hoãn theo đúng thời hạn quy định nếu có yếu tố nguy cơ.
 - Sau khi nhận lời: **khai phiếu trước, báo giờ đến**, xem chỉ đường tới bệnh viện, hoặc **hủy lời gọi** kèm lý do.
-- **Thẻ hiến máu mã QR**, lịch sử lời gọi, hồ sơ hiến máu, thành tích, bảng tương thích nhóm máu.
+- **Chủ động đăng ký hiến máu** tại bệnh viện đang thiếu nhóm máu của mình: chọn ngày và khung giờ, theo dõi lịch hẹn, hủy được trước giờ hẹn.
+- Tự chọn có **cho phép bệnh viện gọi, nhắn SMS hoặc Zalo trực tiếp** hay không (mặc định tắt).
+- **Thẻ hiến máu mã QR có chữ ký**, tự đổi sau vài phút nên ảnh chụp màn hình không dùng lại được; lịch sử lời gọi, hồ sơ hiến máu, thành tích, bảng tương thích nhóm máu.
 - Xem bệnh viện đang thiếu máu trong bán kính 30 km, ngày được hiến lại, thông tin điều kiện hiến máu.
 
 ### Điều phối viên
@@ -68,7 +70,10 @@ Các ràng buộc y tế theo **Thông tư 26/2013/TT-BYT** được lọc cứn
   - **Bốn bậc tìm kiếm** khi thiếu người: cùng nhóm máu 10 km → nhóm tương thích 10 km → 25 km → 50 km. Không khả thi thì báo rõ số người bị loại theo từng lý do.
   - **Không gọi trùng:** mỗi người hiến chỉ có một lời gọi đang chờ hoặc đang đến, kể cả khi hai bệnh viện điều phối cùng lúc.
 - Theo dõi người đang đến kèm phiếu khai và giờ đến (màn hình tự cập nhật mỗi 10 giây); gọi đợt tiếp theo khi còn thiếu.
-- **Quét QR** để tiếp nhận, xác nhận “Đã hiến” hoặc “Không đến”.
+- **Liên hệ trực tiếp** (Gọi / SMS / Zalo) người chưa trả lời lời gọi, chỉ khi họ đã đồng ý; hệ thống ghi lại lần liên hệ.
+- **Hộp thư người hiến đăng ký**: nhận lịch, từ chối kèm lý do, xác nhận đã hiến.
+- **Quét QR** để tiếp nhận cả ba trường hợp: đang tới theo lời gọi, có lịch hẹn, hoặc **người tự đến**; xác nhận “Đã hiến” hoặc “Không đến”.
+- **Ghi nhóm máu xét nghiệm** sau khi hiến: nhóm máu đã xác minh được tin cậy hơn nhóm tự khai khi chọn người. Xét nghiệm ra nhóm không truyền được thì đơn vị bị trừ và yêu cầu mở lại.
 - Màn hình **Hiệu quả AI**: so sánh xác suất dự đoán với tỉ lệ đồng ý thực tế.
 
 ### Bộ mô phỏng
@@ -87,7 +92,7 @@ Các ràng buộc y tế theo **Thông tư 26/2013/TT-BYT** được lọc cứn
 | `BloodDispatch.Infrastructure` | EF Core (DbContext, migrations) |
 | `BloodDispatch.Optimization` | Ràng buộc cứng, hàm chi phí, bộ giải CP-SAT, ước lượng xác suất |
 | `BloodDispatch.Simulation` | Console: mô phỏng 12 tháng, xuất CSV, huấn luyện mô hình học máy |
-| `BloodDispatch.Tests` | 291 ca kiểm thử tự động (xUnit) |
+| `BloodDispatch.Tests` | 445 ca kiểm thử tự động (xUnit) |
 | `BloodDispatch.Mobile` | Ứng dụng Flutter |
 | `database/` | Script tạo bảng, dữ liệu mẫu và cập nhật cấu trúc |
 
@@ -130,7 +135,7 @@ Chọn một trong hai cách:
 **Cách 1 – Dùng script** (khuyên dùng, có sẵn dữ liệu mẫu và tài khoản demo)
 
 1. Trong SSMS, tạo cơ sở dữ liệu trống tên `BloodDispatch`.
-2. Chọn cơ sở dữ liệu `BloodDispatch`, chạy lần lượt ba tệp trong thư mục `database/`: `01_schema.sql`, `02_data.sql`, `03_cap_nhat.sql`.
+2. Chọn cơ sở dữ liệu `BloodDispatch`, chạy lần lượt bốn tệp trong thư mục `database/`: `01_schema.sql`, `02_data.sql`, `03_cap_nhat.sql`, `04_tinh_nang_moi.sql`. Đã có cơ sở dữ liệu từ trước thì chỉ cần chạy tệp 03 và 04 (chạy lại nhiều lần không sao).
 
 **Cách 2 – Dùng EF Core migrations** (chỉ tạo bảng, không có dữ liệu mẫu và tài khoản demo)
 
@@ -242,4 +247,4 @@ flutter run
 - Mô hình học máy được huấn luyện trên **dữ liệu mô phỏng**, chưa kiểm chứng trên người hiến thật. Khi có dữ liệu thật, huấn luyện lại từ bảng lời gọi; theo dõi độ lệch trên màn Hiệu quả AI.
 - Thời gian di chuyển ước lượng từ khoảng cách đường chim bay. Phần tính theo đường đi thực tế bằng OSRM đã có trong mã nguồn nhưng mặc định tắt.
 - Chỉ có ứng dụng Android; chưa có bản iOS, giao diện quản trị riêng và điều phối liên viện.
-- Kiểm thử tự động (291 ca xUnit) chạy trên cơ sở dữ liệu trong bộ nhớ nên chưa kiểm được các ràng buộc riêng của SQL Server.
+- Kiểm thử tự động (445 ca xUnit) chạy trên cơ sở dữ liệu trong bộ nhớ nên chưa kiểm được các ràng buộc riêng của SQL Server.

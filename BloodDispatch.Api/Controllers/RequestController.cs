@@ -73,6 +73,9 @@ public sealed class RequestsController : ControllerBase
         catch (KeyNotFoundException e) { return NotFound(new { message = e.Message }); }
     }
 
+    /// <summary>He thong goi nguoi KHAN CAP; man tao yeu cau chi cho chon 1-12 gio.</summary>
+    private const int MaxDeadlineDays = 30;
+
     /// <summary>Dieu phoi vien tao yeu cau mau khan cap cho benh vien minh.</summary>
     [HttpPost]
     public async Task<ActionResult<BloodRequestDto>> Create(
@@ -92,11 +95,19 @@ public sealed class RequestsController : ControllerBase
         if (dto.UnitsNeeded is < 1 or > 20)
             return BadRequest(new { message = "Số đơn vị máu phải từ 1 đến 20." });
 
+        if (ProfileRules.BloodProblem(dto.BloodGroup, dto.RhFactor) is { } bloodProblem)
+            return BadRequest(new { message = bloodProblem });
+
         if (!Enum.IsDefined(dto.Component))
             return BadRequest(new { message = "Chế phẩm không hợp lệ." });
 
+        if (!Enum.IsDefined(dto.Priority))
+            return BadRequest(new { message = "Mức ưu tiên không hợp lệ." });
+
         if (dto.Deadline <= DateTimeOffset.Now)
             return BadRequest(new { message = "Hạn chót phải ở tương lai." });
+        if (dto.Deadline > DateTimeOffset.Now.AddDays(MaxDeadlineDays))
+            return BadRequest(new { message = $"Hạn chót không được quá {MaxDeadlineDays} ngày." });
 
         var hospitalExists = await _db.Hospitals.AnyAsync(h => h.Id == dto.HospitalId, ct);
         if (!hospitalExists)
@@ -157,7 +168,11 @@ public sealed class RequestsController : ControllerBase
     {
         if (!await CanAccessAsync(id, ct)) return NotFoundRequest(id);
 
-        var summary = await _dispatch.GetRequestAsync(id, ct);
+        // Quan tri vien khong bi gioi han benh vien nen di qua duoc CanAccessAsync
+        // ca khi yeu cau khong ton tai.
+        BloodRequestDto summary;
+        try { summary = await _dispatch.GetRequestAsync(id, ct); }
+        catch (KeyNotFoundException) { return NotFoundRequest(id); }
 
         var rows = await _db.CallRounds
             .Where(r => r.BloodRequestId == id)

@@ -239,7 +239,7 @@ builder.Services.AddSwaggerGen(o =>
     {
         Title = "BloodDispatch API",
         Version = "v1",
-        Description = "He thong ho tro ra quyet dinh dieu phoi nguoi hien mau khan cap"
+        Description = "Hệ thống hỗ trợ ra quyết định điều phối người hiến máu khẩn cấp"
     });
 
     o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -249,7 +249,7 @@ builder.Services.AddSwaggerGen(o =>
         Scheme = "bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Dan access token vao day, KHONG can go chu Bearer."
+        Description = "Dán access token vào đây, KHÔNG cần gõ chữ Bearer."
     });
 
     o.AddSecurityRequirement(new OpenApiSecurityRequirement

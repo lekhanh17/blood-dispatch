@@ -336,6 +336,6 @@ public class CrossFeatureTests
         // Nguoi tu den: khong biet ghi vao benh vien nao -> noi ro, khong doan.
         var e = await Assert.ThrowsAsync<ArgumentException>(() =>
             svc.ScanAsync(Qr.For(stranger.Id), hospitalId: null));
-        Assert.Contains("dieu phoi vien", e.Message);
+        Assert.Contains("điều phối viên", e.Message);
     }
 }

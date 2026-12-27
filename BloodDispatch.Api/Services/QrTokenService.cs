@@ -32,10 +32,10 @@ public readonly record struct QrVerifyResult(QrError Error, Guid DonorId, DateTi
     /// <summary>Loi cho dieu phoi vien (khong dau, giong cac loi API khac).</summary>
     public string Message => Error switch
     {
-        QrError.Expired => "Ma QR da het han. Nguoi hien mo lai The nguoi hien de lay ma moi.",
-        QrError.Legacy => "Ma QR cu (khong co chu ky). Nguoi hien cap nhat ung dung roi mo lai The nguoi hien.",
-        QrError.BadSignature => "Ma QR khong hop le (sai chu ky).",
-        _ => "Khong doc duoc ma QR nay."
+        QrError.Expired => "Mã QR đã hết hạn. Người hiến mở lại Thẻ người hiến để lấy mã mới.",
+        QrError.Legacy => "Mã QR cũ (không có chữ ký). Người hiến cập nhật ứng dụng rồi mở lại Thẻ người hiến.",
+        QrError.BadSignature => "Mã QR không hợp lệ (sai chữ ký).",
+        _ => "Không đọc được mã QR này."
     };
 }
 

@@ -34,7 +34,7 @@ public sealed class DevicesController : ControllerBase
 
         var token = (dto.FcmToken ?? string.Empty).Trim();
         if (token.Length is 0 or > 500)
-            return BadRequest(new { message = "FCM token khong hop le." });
+            return BadRequest(new { message = "FCM token không hợp lệ." });
 
         var device = await _db.Devices.FirstOrDefaultAsync(d => d.FcmToken == token, ct);
 
@@ -56,7 +56,7 @@ public sealed class DevicesController : ControllerBase
         }
 
         await _db.SaveChangesAsync(ct);
-        return Ok(new { message = "Da dang ky thiet bi." });
+        return Ok(new { message = "Đã đăng ký thiết bị." });
     }
 
     [HttpPost("unregister")]
@@ -71,7 +71,7 @@ public sealed class DevicesController : ControllerBase
             .Where(d => d.FcmToken == token && d.UserId == userId)
             .ExecuteDeleteAsync(ct);
 
-        return Ok(new { message = "Da huy dang ky thiet bi." });
+        return Ok(new { message = "Đã hủy đăng ký thiết bị." });
     }
 
     private bool TryGetUserId(out Guid userId)

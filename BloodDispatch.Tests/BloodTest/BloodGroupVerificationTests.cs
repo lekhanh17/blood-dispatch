@@ -70,7 +70,7 @@ public class GroupConfidenceSolverTests
 
         Assert.Equal(a.Selected.Select(s => s.Donor.DonorId), b.Selected.Select(s => s.Donor.DonorId));
         Assert.Equal(a.ExpectedUnits, b.ExpectedUnits);
-        Assert.All(a.Selected, s => Assert.DoesNotContain("tu khai", s.Explain()));
+        Assert.All(a.Selected, s => Assert.DoesNotContain("tự khai", s.Explain()));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public class GroupConfidenceSolverTests
         Assert.True(selfReported.Selected.Count > verified.Selected.Count,
             $"g=0,7 phai goi nhieu hon: {selfReported.Selected.Count} so voi {verified.Selected.Count}");
         Assert.Equal(selfReported.Selected.Sum(s => s.Probability * 0.7), selfReported.ExpectedUnits, 9);
-        Assert.All(selfReported.Selected, s => Assert.Contains("tu khai", s.Explain()));
+        Assert.All(selfReported.Selected, s => Assert.Contains("tự khai", s.Explain()));
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public class GroupConfidenceSolverTests
         foreach (var s in res.Selected)
         {
             Assert.Equal(verifiedIds.Contains(s.DonorId), s.BloodGroupVerified);
-            Assert.Equal(!verifiedIds.Contains(s.DonorId), s.Reason.Contains("tu khai"));
+            Assert.Equal(!verifiedIds.Contains(s.DonorId), s.Reason.Contains("tự khai"));
         }
         double expected = res.Selected.Sum(s => s.PredictedProbability * (s.BloodGroupVerified ? 1.0 : 0.5));
         Assert.Equal(Math.Round(expected, 2), res.ExpectedUnits, 1);
@@ -201,7 +201,7 @@ public class GroupConfidenceSolverTests
         var res = await Services.Dispatch(db, new RecordingNotifier()).DispatchAsync(r.Id);
 
         Assert.True(res.IsFeasible);
-        Assert.All(res.Selected, s => Assert.DoesNotContain("tu khai", s.Reason));
+        Assert.All(res.Selected, s => Assert.DoesNotContain("tự khai", s.Reason));
         Assert.All(res.Selected, s => Assert.False(s.BloodGroupVerified));
     }
 }
@@ -272,7 +272,7 @@ public class BloodTestServiceTests
 
         Assert.False(res.Matched);
         Assert.False(res.ExcludedFromRequest);
-        Assert.Contains("khac voi khai bao O+", res.Message);
+        Assert.Contains("khác với khai báo O+", res.Message);
 
         var donor = await db.Donors.AsNoTracking().SingleAsync(x => x.Id == d.Id);
         Assert.Equal(RhFactor.Negative, donor.RhFactor);
@@ -291,7 +291,7 @@ public class BloodTestServiceTests
         Assert.True(res.ExcludedFromRequest);
         Assert.False(res.RequestReopened);
         Assert.Equal(1, res.UnitsFulfilled);
-        Assert.Contains("khong dung duoc cho yeu cau O+", res.Message);
+        Assert.Contains("không dùng được cho yêu cầu O+", res.Message);
 
         var donor = await db.Donors.AsNoTracking().SingleAsync(x => x.Id == d.Id);
         Assert.Equal(BloodGroup.A, donor.BloodGroup);
@@ -312,7 +312,7 @@ public class BloodTestServiceTests
 
         Assert.True(res.RequestReopened);
         Assert.Equal("Open", res.RequestStatus);
-        Assert.Contains("mo lai yeu cau", res.Message);
+        Assert.Contains("mở lại yêu cầu", res.Message);
         var req = await db.BloodRequests.AsNoTracking().SingleAsync(x => x.Id == r.Id);
         Assert.Equal(RequestStatus.Open, req.Status);
         Assert.Null(req.ClosedAt);
@@ -455,7 +455,7 @@ public class BloodTestServiceTests
         {
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 new BloodTestService(db).RecordAsync(donationId, BloodGroup.A, RhFactor.Positive, hospitalId, null));
-            Assert.Contains("vua duoc ghi", ex.Message);
+            Assert.Contains("vừa được ghi", ex.Message);
         }
 
         using var check = TestDb.Create(name);

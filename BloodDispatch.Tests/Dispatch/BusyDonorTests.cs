@@ -122,7 +122,7 @@ public class BusyDonorTests
         Assert.False(res.IsFeasible);
         var busy = Assert.Single(res.ExclusionBreakdown, e => e.Reason == DispatchService.BusyReason);
         Assert.Equal(3, busy.Count);                 // khong dem nguoi khac nhom
-        Assert.Contains("3 nguoi phu hop", res.Message);
+        Assert.Contains("3 người phù hợp", res.Message);
         Assert.Empty(await db.CallRounds.Where(r => r.BloodRequestId == r1.Id).ToListAsync());
     }
 
@@ -196,7 +196,7 @@ public class BusyDonorTests
         var res = await Services.Dispatch(db, notifier).DispatchAsync(requestId);
 
         Assert.False(res.IsFeasible);
-        Assert.Contains("bam dieu phoi lai", res.Message);
+        Assert.Contains("bấm điều phối lại", res.Message);
         using var check = TestDb.Create(name);
         Assert.Equal(0, await check.CallRounds.CountAsync(r => r.BloodRequestId == requestId));
         Assert.Equal(0, await check.Calls.CountAsync());

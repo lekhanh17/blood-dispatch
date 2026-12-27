@@ -403,7 +403,7 @@ void main() {
     testWidgets('Máy chủ từ chối: bảng vẫn mở, báo lỗi, không đóng',
         (WidgetTester tester) async {
       final repo = _FakeRepo(
-          fail: Exception('Don vi mau nay da ghi ket qua xet nghiem.'));
+          fail: Exception('Đơn vị máu này đã ghi kết quả xét nghiệm.'));
       await tester.pumpWidget(_host(
         DonatedCard(requestId: 'req-1', request: _req, calls: [_call()]),
         repo,
@@ -415,7 +415,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Nhóm máu theo xét nghiệm'), findsOneWidget);
-      expect(find.text('Don vi mau nay da ghi ket qua xet nghiem.'),
+      expect(find.text('Đơn vị máu này đã ghi kết quả xét nghiệm.'),
           findsOneWidget);
     });
 

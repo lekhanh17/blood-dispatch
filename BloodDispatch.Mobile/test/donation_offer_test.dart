@@ -425,9 +425,9 @@ void main() {
         (WidgetTester tester) async {
       final repo = _FakeRepo();
       final List<MyOffer?> results = await openSheet(tester, repo,
-          _elig(can: false, reason: 'Ban da co mot dang ky hien mau dang cho xu ly.'));
+          _elig(can: false, reason: 'Bạn đã có một đăng ký hiến máu đang chờ xử lý.'));
 
-      expect(find.text('Ban da co mot dang ky hien mau dang cho xu ly.'),
+      expect(find.text('Bạn đã có một đăng ký hiến máu đang chờ xử lý.'),
           findsOneWidget);
       expect(find.text('Gửi đăng ký'), findsNothing);
       await tester.tap(find.text('Đóng'));
@@ -437,7 +437,7 @@ void main() {
 
     testWidgets('Máy chủ từ chối: bảng vẫn mở và báo lỗi',
         (WidgetTester tester) async {
-      final repo = _FakeRepo()..fail = Exception('Ban co the hien lai tu ngay 25/12/2026.');
+      final repo = _FakeRepo()..fail = Exception('Bạn có thể hiến lại từ ngày 25/12/2026.');
       final List<MyOffer?> results = await openSheet(tester, repo, _elig());
 
       await tester.tap(find.text('Mai'));
@@ -447,7 +447,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(results, isEmpty);
-      expect(find.text('Ban co the hien lai tu ngay 25/12/2026.'), findsOneWidget);
+      expect(find.text('Bạn có thể hiến lại từ ngày 25/12/2026.'), findsOneWidget);
     });
 
     Widget mineHost(_FakeRepo repo, List<MyOffer> list) => ProviderScope(
@@ -600,10 +600,10 @@ void main() {
       final repo = _FakeRepo();
       await openInbox(tester, repo, [
         _inbox(id: 'p', eligible: false,
-            reason: 'Nguoi hien dang tren duong toi mot ca cap cuu.'),
+            reason: 'Người hiến đang trên đường tới một ca cấp cứu.'),
       ]);
 
-      expect(find.text('Nguoi hien dang tren duong toi mot ca cap cuu.'),
+      expect(find.text('Người hiến đang trên đường tới một ca cấp cứu.'),
           findsOneWidget);
       await tester.tap(find.text('Nhận lịch'));
       await tester.pumpAndSettle();

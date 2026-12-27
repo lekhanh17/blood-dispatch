@@ -57,7 +57,7 @@ public sealed class GeocodeController : ControllerBase
     {
         var query = (q ?? string.Empty).Trim();
         if (query.Length < 3 || query.Length > 200)
-            return BadRequest(new { message = "Nhap it nhat 3 ky tu de tim." });
+            return BadRequest(new { message = "Nhập ít nhất 3 ký tự để tìm." });
 
         var url = $"{NominatimUrl}?format=jsonv2&countrycodes=vn&limit=5"
                 + $"&accept-language=vi&q={Uri.EscapeDataString(query)}";
@@ -99,7 +99,7 @@ public sealed class GeocodeController : ControllerBase
             if (!res.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Nominatim tra ve {Status} cho '{Query}'", res.StatusCode, query);
-                return StatusCode(503, new { message = "Dich vu tim dia chi tam thoi khong dung duoc." });
+                return StatusCode(503, new { message = "Dịch vụ tìm địa chỉ tạm thời không dùng được." });
             }
 
             await using var stream = await res.Content.ReadAsStreamAsync(ct);
@@ -120,11 +120,11 @@ public sealed class GeocodeController : ControllerBase
         catch (HttpRequestException e)
         {
             _logger.LogWarning(e, "Khong goi duoc Nominatim");
-            return StatusCode(503, new { message = "Khong ket noi duoc dich vu tim dia chi." });
+            return StatusCode(503, new { message = "Không kết nối được dịch vụ tìm địa chỉ." });
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return StatusCode(503, new { message = "Dich vu tim dia chi phan hoi qua cham." });
+            return StatusCode(503, new { message = "Dịch vụ tìm địa chỉ phản hồi quá chậm." });
         }
         finally
         {

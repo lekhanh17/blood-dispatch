@@ -44,7 +44,7 @@ public sealed class BloodTestService
         CancellationToken ct = default)
     {
         if (!Enum.IsDefined(group) || !Enum.IsDefined(rh))
-            throw new ArgumentException("Nhom mau khong hop le.");
+            throw new ArgumentException("Nhóm máu không hợp lệ.");
 
         var donation = await _db.Donations
             .Include(d => d.Donor)
@@ -52,11 +52,11 @@ public sealed class BloodTestService
             .FirstOrDefaultAsync(d => d.Id == donationId, ct);
 
         if (donation is null || (hospitalScope is { } mine && donation.HospitalId != mine))
-            throw new KeyNotFoundException($"Khong tim thay lan hien {donationId}");
+            throw new KeyNotFoundException($"Không tìm thấy lần hiến {donationId}");
 
         // Ghi mot lan: sua lai ket qua se lam lech so don vi da tru / da cong.
         if (donation.TestedAt is not null)
-            throw new InvalidOperationException("Don vi mau nay da ghi ket qua xet nghiem.");
+            throw new InvalidOperationException("Đơn vị máu này đã ghi kết quả xét nghiệm.");
 
         var now = DateTimeOffset.Now;
         var donor = donation.Donor;
@@ -117,21 +117,21 @@ public sealed class BloodTestService
         catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
         {
             throw new InvalidOperationException(
-                "Du lieu cua don vi / yeu cau nay vua duoc ghi o may khac, hay tai lai man hinh roi thu lai.");
+                "Dữ liệu của đơn vị / yêu cầu này vừa được ghi ở máy khác, hãy tải lại màn hình rồi thử lại.");
         }
 
         string tested = Format(group, rh);
         string declared = Format(declaredGroup, declaredRh);
 
         string message = matched
-            ? $"Da xac minh nhom mau {tested}."
-            : $"Nhom mau xet nghiem {tested} khac voi khai bao {declared}: da cap nhat ho so nguoi hien.";
+            ? $"Đã xác minh nhóm máu {tested}."
+            : $"Nhóm máu xét nghiệm {tested} khác với khai báo {declared}: đã cập nhật hồ sơ người hiến.";
 
         if (excluded)
         {
-            message += $" Don vi nay khong dung duoc cho yeu cau {Format(request!.BloodGroup, request.RhFactor)}"
-                     + ", da tru 1 don vi"
-                     + (reopened ? " va mo lai yeu cau de goi them nguoi." : ".");
+            message += $" Đơn vị này không dùng được cho yêu cầu {Format(request!.BloodGroup, request.RhFactor)}"
+                     + ", đã trừ 1 đơn vị"
+                     + (reopened ? " và mở lại yêu cầu để gọi thêm người." : ".");
         }
 
         return new BloodTestResultDto

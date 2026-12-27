@@ -65,7 +65,7 @@ public sealed class RoutesController : ControllerBase
         CancellationToken ct)
     {
         if (!InVietnam(fromLat, fromLng) || !InVietnam(toLat, toLng))
-            return BadRequest(new { message = "Toa do khong nam trong lanh tho Viet Nam." });
+            return BadRequest(new { message = "Tọa độ không nằm trong lãnh thổ Việt Nam." });
 
         // Lam tron 5 chu so (khoang 1 m) de cung mot cap diem dung chung luu dem
         string key = string.Join(",",
@@ -87,7 +87,7 @@ public sealed class RoutesController : ControllerBase
             {
                 _logger.LogWarning("OSRM tra ve {Status} cho {Key}", (int)res.StatusCode, key);
                 return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    new { message = "Khong lay duoc tuyen duong." });
+                    new { message = "Không lấy được tuyến đường." });
             }
 
             await using var stream = await res.Content.ReadAsStreamAsync(ct);
@@ -98,7 +98,7 @@ public sealed class RoutesController : ControllerBase
                 || !root.TryGetProperty("routes", out var routes) || routes.GetArrayLength() == 0)
             {
                 return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    new { message = "Khong tim thay tuyen duong giua hai diem." });
+                    new { message = "Không tìm thấy tuyến đường giữa hai điểm." });
             }
 
             var route = routes[0];
@@ -123,7 +123,7 @@ public sealed class RoutesController : ControllerBase
             // Mat mang, het thoi gian cho, hoac du lieu tra ve sai dang
             _logger.LogWarning(e, "Khong lay duoc tuyen duong {Key}", key);
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                new { message = "Khong lay duoc tuyen duong." });
+                new { message = "Không lấy được tuyến đường." });
         }
     }
 

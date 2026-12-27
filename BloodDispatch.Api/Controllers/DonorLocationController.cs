@@ -37,11 +37,11 @@ public sealed class DonorLocationController : ControllerBase
         if (!Guid.TryParse(claim, out var userId)) return Unauthorized();
 
         if (dto.Latitude is < 8 or > 24 || dto.Longitude is < 102 or > 110)
-            return BadRequest(new { message = "Toa do khong nam trong lanh tho Viet Nam." });
+            return BadRequest(new { message = "Tọa độ không nằm trong lãnh thổ Việt Nam." });
 
         var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
         if (donor is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         // Coordinate nhan (X = kinh do, Y = vi do) - nguoc thu tu thuong noi
         donor.Location = Geo.CreatePoint(new Coordinate(dto.Longitude, dto.Latitude));
@@ -52,7 +52,7 @@ public sealed class DonorLocationController : ControllerBase
 
         return Ok(new
         {
-            message = "Da cap nhat dia chi.",
+            message = "Đã cập nhật địa chỉ.",
             latitude = dto.Latitude,
             longitude = dto.Longitude,
             addressText = donor.AddressText

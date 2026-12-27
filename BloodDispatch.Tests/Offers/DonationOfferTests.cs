@@ -104,7 +104,7 @@ public class OfferRulesTests
         Assert.Null(OfferService.ProfileProblem(d, day, start));
 
         d.LastDonationDate = day.AddDays(-30);
-        Assert.Contains("hien lai tu ngay", OfferService.ProfileProblem(d, day, start));
+        Assert.Contains("hiến lại từ ngày", OfferService.ProfileProblem(d, day, start));
         d.LastDonationDate = day.AddDays(-84);
         Assert.Null(OfferService.ProfileProblem(d, day, start));
 
@@ -115,22 +115,22 @@ public class OfferRulesTests
         d.LastDonationDate = null;
 
         d.DeferredUntil = start.AddDays(3);
-        Assert.Contains("tam hoan", OfferService.ProfileProblem(d, day, start));
+        Assert.Contains("tạm hoãn", OfferService.ProfileProblem(d, day, start));
         d.DeferredUntil = start.AddMinutes(-1);
         Assert.Null(OfferService.ProfileProblem(d, day, start));
 
         d.HealthEligible = false;
-        Assert.Contains("suc khoe", OfferService.ProfileProblem(d, day, start));
+        Assert.Contains("sức khỏe", OfferService.ProfileProblem(d, day, start));
         d.HealthEligible = true;
 
         d.DateOfBirth = day.AddYears(-17);
-        Assert.Contains("Do tuoi", OfferService.ProfileProblem(d, day, start));
+        Assert.Contains("Độ tuổi", OfferService.ProfileProblem(d, day, start));
         d.DateOfBirth = day.AddYears(-61);
-        Assert.Contains("Do tuoi", OfferService.ProfileProblem(d, day, start));
+        Assert.Contains("Độ tuổi", OfferService.ProfileProblem(d, day, start));
         d.DateOfBirth = day.AddYears(-30);
 
         d.WeightKg = 44;   // nam: toi thieu 45 kg
-        Assert.Contains("Can nang", OfferService.ProfileProblem(d, day, start));
+        Assert.Contains("Cân nặng", OfferService.ProfileProblem(d, day, start));
     }
 }
 
@@ -229,11 +229,11 @@ public class DonorOfferTests
         var dto = new CreateOfferDto { HospitalId = h.Id, PreferredDate = OfferSeed.Tomorrow, Slot = OfferSlot.Morning };
 
         var e1 = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateAsync(gap.UserId, dto));
-        Assert.Contains("hien lai tu ngay", e1.Message);
+        Assert.Contains("hiến lại từ ngày", e1.Message);
         var e2 = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateAsync(busy.UserId, dto));
-        Assert.Contains("duong toi mot ca cap cuu", e2.Message);
+        Assert.Contains("đường tới một ca cấp cứu", e2.Message);
         var e3 = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateAsync(twice.UserId, dto));
-        Assert.Contains("da co mot dang ky", e3.Message);
+        Assert.Contains("đã có một đăng ký", e3.Message);
 
         Assert.Equal(1, await db.DonationOffers.CountAsync());
     }
@@ -293,7 +293,7 @@ public class DonorOfferTests
         var c = await svc.EligibilityAsync(later.UserId);
         Assert.False(c.CanOffer);
         Assert.Null(c.EarliestDate);
-        Assert.Contains("hien lai tu ngay", c.Reason);
+        Assert.Contains("hiến lại từ ngày", c.Reason);
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public class HospitalOfferTests
 
         Assert.Equal(new[] { pending.Id, acc.Id }, list.Select(x => x.Id));
         Assert.False(list[0].EligibleNow);
-        Assert.Contains("hien lai tu ngay", list[0].IneligibleReason);
+        Assert.Contains("hiến lại từ ngày", list[0].IneligibleReason);
         Assert.True(list[1].EligibleNow);
     }
 
@@ -399,7 +399,7 @@ public class HospitalOfferTests
 
         var list = (await Services.Offers(db, new RecordingNotifier()).InboxAsync(h.Id)).ToDictionary(x => x.Id);
         Assert.False(list[o1.Id].EligibleNow);
-        Assert.Contains("tren duong toi", list[o1.Id].IneligibleReason);
+        Assert.Contains("trên đường tới", list[o1.Id].IneligibleReason);
         Assert.True(list[o2.Id].EligibleNow);
     }
 
@@ -478,7 +478,7 @@ public class HospitalOfferTests
         d.LastDonationDate = OfferSeed.Today;
         await db.SaveChangesAsync();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.AcceptAsync(o.Id, h.Id, inside, null));
-        Assert.StartsWith("Nguoi hien co the hien lai", ex.Message);
+        Assert.StartsWith("Người hiến có thể hiến lại", ex.Message);
 
         d.LastDonationDate = null;
         await db.SaveChangesAsync();
@@ -497,7 +497,7 @@ public class HospitalOfferTests
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Services.Offers(db, new RecordingNotifier()).AcceptAsync(o.Id, h.Id, null, null));
-        Assert.Contains("qua khung gio", ex.Message);
+        Assert.Contains("qua khung giờ", ex.Message);
     }
 
     private sealed class CancelJustBeforeSave(string db, Guid offerId) : SaveChangesInterceptor
@@ -537,7 +537,7 @@ public class HospitalOfferTests
         var n = new RecordingNotifier();
         var svc = Services.Offers(db, n);
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.AcceptAsync(offerId, hospitalId, null, null));
-        Assert.Contains("vua duoc cap nhat", ex.Message);
+        Assert.Contains("vừa được cập nhật", ex.Message);
 
         await svc.BackgroundWork;
         Assert.Empty(n.DonorMessages);
@@ -692,7 +692,7 @@ public class HospitalOfferTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CompleteAsync(pending.Id, h.Id, null, null));
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CompleteAsync(accepted.Id, h.Id, null, null));
-        Assert.Contains("chua du gian cach", ex.Message);
+        Assert.Contains("chưa đủ giãn cách", ex.Message);
         Assert.Empty(db.Donations);
     }
 
@@ -710,7 +710,7 @@ public class HospitalOfferTests
         var svc = Services.Offers(db, new RecordingNotifier());
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.NoShowAsync(future.Id, h.Id));
-        Assert.Contains("Chua toi gio hen", ex.Message);
+        Assert.Contains("Chưa tới giờ hẹn", ex.Message);
 
         var res = await svc.NoShowAsync(past.Id, h.Id);
         Assert.Equal("NoShow", res.Status);

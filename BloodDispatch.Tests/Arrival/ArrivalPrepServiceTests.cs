@@ -350,7 +350,7 @@ public class ArrivalPrepServiceTests
         using var db = TestDb.Create(name, new CancelJustBeforeSave(name, c.Id));
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Prep(db, new RecordingNotifier()).SetEtaAsync(c.Id, d.Id, 20));
-        Assert.Contains("cap nhat o noi khac", ex.Message);
+        Assert.Contains("cập nhật ở nơi khác", ex.Message);
 
         using var check = TestDb.Create(name);
         var saved = await check.Calls.SingleAsync();

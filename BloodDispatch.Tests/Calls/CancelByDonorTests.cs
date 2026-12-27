@@ -230,7 +230,7 @@ public class CallStatusConcurrencyTests
         var notifier = new RecordingNotifier();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Services.Dispatch(donorCtx, notifier).CancelByDonorAsync(callId, donorId, "Busy"));
-        Assert.Contains("vua duoc cap nhat", ex.Message);
+        Assert.Contains("vừa được cập nhật", ex.Message);
         await notifier.SettleAsync();
         Assert.Empty(notifier.DispatcherMessages);
 

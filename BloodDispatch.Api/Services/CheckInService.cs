@@ -39,14 +39,14 @@ public static class WholeBloodDonation
 
         var request = await db.BloodRequests.FirstOrDefaultAsync(r => r.Id == rid, ct);
         if (request is null || request.HospitalId != hospitalId)
-            throw new ArgumentException("Yeu cau mau khong thuoc benh vien nay.");
+            throw new ArgumentException("Yêu cầu máu không thuộc bệnh viện này.");
         if (request.Status != RequestStatus.Open || request.UnitsFulfilled >= request.UnitsNeeded)
-            throw new InvalidOperationException("Yeu cau nay da dong hoac da du mau.");
+            throw new InvalidOperationException("Yêu cầu này đã đóng hoặc đã đủ máu.");
         // Lan hien ngoai loi goi la mau toan phan: chi tinh cho yeu cau mau toan phan.
         if (request.Component != BloodComponent.WholeBlood
             || !BloodComponents.CanReceive(request.Component, request.BloodGroup, request.RhFactor,
                                            donor.BloodGroup, donor.RhFactor))
-            throw new ArgumentException("Nhom mau / che pham khong phu hop voi yeu cau nay.");
+            throw new ArgumentException("Nhóm máu / chế phẩm không phù hợp với yêu cầu này.");
         return request;
     }
 
@@ -143,12 +143,12 @@ public sealed class CheckInService
         var donorId = v.DonorId;
 
         var donor = await _db.Donors.FirstOrDefaultAsync(d => d.Id == donorId, ct)
-                    ?? throw new KeyNotFoundException("Khong tim thay nguoi hien cua ma QR nay.");
+                    ?? throw new KeyNotFoundException("Không tìm thấy người hiến của mã QR này.");
 
         var here = hospitalId ?? await ExpectedHospitalAsync(donorId, now, ct)
             ?? throw new ArgumentException(
-                "Nguoi hien khong co loi goi hay lich hen nao. Tai khoan quan tri khong gan benh vien nen "
-                + "khong tiep nhan nguoi tu den - hay dung tai khoan dieu phoi vien.");
+                "Người hiến không có lời gọi hay lịch hẹn nào. Tài khoản quản trị không gán bệnh viện nên "
+                + "không tiếp nhận người tự đến - hãy dùng tài khoản điều phối viên.");
 
         var arrival = await FindArrivalAsync(donorId, here, ct);
         var offer = arrival is null ? await ActiveOfferHereAsync(donorId, here, now, ct) : null;
@@ -175,14 +175,14 @@ public sealed class CheckInService
         try
         {
             var donor = await _db.Donors.FirstOrDefaultAsync(d => d.Id == donorId, ct)
-                        ?? throw new KeyNotFoundException("Khong tim thay nguoi hien cua ma QR nay.");
+                        ?? throw new KeyNotFoundException("Không tìm thấy người hiến của mã QR này.");
 
             // Co loi goi / lich hen o day thi phai xac nhan theo duong do, khong
             // tao them mot lan hien song song.
             if (await FindArrivalAsync(donorId, hospitalId, ct) is not null)
-                throw new InvalidOperationException("Nguoi hien dang toi theo loi goi khan - xac nhan Da hien theo loi goi.");
+                throw new InvalidOperationException("Người hiến đang tới theo lời gọi khẩn - xác nhận Đã hiến theo lời gọi.");
             if (await ActiveOfferHereAsync(donorId, hospitalId, now, ct) is not null)
-                throw new InvalidOperationException("Nguoi hien co lich hen tai day - xac nhan Da hien theo lich hen.");
+                throw new InvalidOperationException("Người hiến có lịch hẹn tại đây - xác nhận Đã hiến theo lịch hẹn.");
 
             var problem = await ProblemAsync(donor, hospitalId, now, ct);
             if (problem is not null) throw new InvalidOperationException(problem);
@@ -207,7 +207,7 @@ public sealed class CheckInService
             }
             catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
             {
-                throw new InvalidOperationException("Du lieu vua thay doi o may khac, hay quet lai ma QR.");
+                throw new InvalidOperationException("Dữ liệu vừa thay đổi ở máy khác, hãy quét lại mã QR.");
             }
 
             return new WalkInResultDto
@@ -216,8 +216,8 @@ public sealed class CheckInService
                 CountedTowardRequest = request is not null,
                 RequestStatus = request?.Status.ToString(),
                 Message = request is null
-                    ? "Da ghi nhan lan hien cua nguoi tu den."
-                    : $"Da ghi nhan lan hien va tinh vao yeu cau {BloodTestService.Format(request.BloodGroup, request.RhFactor)}."
+                    ? "Đã ghi nhận lần hiến của người tự đến."
+                    : $"Đã ghi nhận lần hiến và tính vào yêu cầu {BloodTestService.Format(request.BloodGroup, request.RhFactor)}."
             };
         }
         finally
@@ -231,21 +231,21 @@ public sealed class CheckInService
     {
         var problem = OfferService.ProfileProblem(donor, DateOnly.FromDateTime(now.LocalDateTime), now);
         if (problem is not null)
-            return problem.StartsWith("Ban ", StringComparison.Ordinal) ? "Nguoi hien " + problem[4..] : problem;
+            return problem.StartsWith("Bạn ", StringComparison.Ordinal) ? "Người hiến " + problem[4..] : problem;
 
         bool elsewhere = await _db.Calls.AnyAsync(c =>
             c.DonorId == donor.Id
             && c.ResponseStatus == CallResponseStatus.Accepted
             && c.CallRound.BloodRequest.Status == RequestStatus.Open
             && c.CallRound.BloodRequest.HospitalId != hospitalId, ct);
-        if (elsewhere) return "Nguoi hien dang nhan loi goi khan cua benh vien khac.";
+        if (elsewhere) return "Người hiến đang nhận lời gọi khẩn của bệnh viện khác.";
 
         var otherOffers = await _db.DonationOffers
             .Where(o => o.DonorId == donor.Id && o.HospitalId != hospitalId && o.Status == OfferStatus.Accepted)
             .Select(o => new { o.Status, o.WindowEnd })
             .ToListAsync(ct);
         if (otherOffers.Any(o => OfferRules.IsActive(o.Status, o.WindowEnd, now)))
-            return "Nguoi hien da hen hien tai benh vien khac - nho ho huy lich do trong ung dung truoc.";
+            return "Người hiến đã hẹn hiến tại bệnh viện khác - nhờ họ hủy lịch đó trong ứng dụng trước.";
 
         return null;
     }

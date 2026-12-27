@@ -96,7 +96,7 @@ public sealed class OffersController : ControllerBase
     public Task<ActionResult<List<InboxOfferDto>>> Inbox(CancellationToken ct) =>
         TryScope(out var scope)
             ? Run(() => _offers.InboxAsync(scope, ct))
-            : Task.FromResult<ActionResult<List<InboxOfferDto>>>(NotFound(new { message = "Tai khoan chua gan benh vien." }));
+            : Task.FromResult<ActionResult<List<InboxOfferDto>>>(NotFound(new { message = "Tài khoản chưa gán bệnh viện." }));
 
     [HttpPost("{id:guid}/accept")]
     [Authorize(Roles = "Dispatcher,Admin")]
@@ -132,5 +132,5 @@ public sealed class OffersController : ControllerBase
     public ActionResult<IEnumerable<OfferRules.Reason>> DeclineReasons() => Ok(OfferRules.DeclineReasons);
 
     private Task<ActionResult<OfferActionResultDto>> NotAssigned() =>
-        Task.FromResult<ActionResult<OfferActionResultDto>>(NotFound(new { message = "Khong tim thay dang ky nay." }));
+        Task.FromResult<ActionResult<OfferActionResultDto>>(NotFound(new { message = "Không tìm thấy đăng ký này." }));
 }

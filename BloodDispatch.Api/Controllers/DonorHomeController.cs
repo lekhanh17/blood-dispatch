@@ -71,7 +71,7 @@ public sealed class DonorHomeController : ControllerBase
 
         var donorId = await _db.Donors.Where(d => d.UserId == userId).Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         var (token, expires) = _qr.Issue(donorId.Value, DateTimeOffset.Now);
         return Ok(new DonorQrDto
@@ -95,7 +95,7 @@ public sealed class DonorHomeController : ControllerBase
             .FirstOrDefaultAsync(ct);
 
         if (donor is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         // -------------------------------------------------------------
         // 4. Tuong thich nhom mau

@@ -60,7 +60,7 @@ class _FakeDonorRepo extends DonorRepository {
 
   @override
   Future<void> setDirectContact(bool allow) async {
-    if (fail) throw Exception('Khong cap nhat duoc');
+    if (fail) throw Exception('Không cập nhật được');
     sent.add(allow);
   }
 }
@@ -424,7 +424,7 @@ void main() {
     testWidgets('Máy chủ từ chối (409): báo lý do, KHÔNG mở app, vẫn tải lại',
         (WidgetTester tester) async {
       final repo = _FakeContactRepo()
-        ..fail = Exception('Nguoi hien chua dong y cho lien he truc tiep.');
+        ..fail = Exception('Người hiến chưa đồng ý cho liên hệ trực tiếp.');
       final launcher = _FakeLauncher();
       int refreshed = 0;
       await tester.pumpWidget(_host(
@@ -442,7 +442,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(launcher.opened, isEmpty);
-      expect(find.text('Nguoi hien chua dong y cho lien he truc tiep.'),
+      expect(find.text('Người hiến chưa đồng ý cho liên hệ trực tiếp.'),
           findsOneWidget);
       expect(refreshed, 1);
     });
@@ -621,7 +621,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.sent, isEmpty);
-      expect(find.text('Khong cap nhat duoc'), findsOneWidget);
+      expect(find.text('Không cập nhật được'), findsOneWidget);
     });
   });
 }

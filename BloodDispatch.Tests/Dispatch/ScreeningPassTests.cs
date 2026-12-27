@@ -59,7 +59,7 @@ public class ScreeningPassTests
         Assert.True(result.IsFeasible);
         Assert.All(result.Selected, s => Assert.Equal(s.Probability, s.ExpectedYield));
         Assert.Equal(result.Selected.Sum(s => s.Probability), result.ExpectedUnits);
-        Assert.All(result.Selected, s => Assert.DoesNotContain("kha nang dat kham", s.Explain()));
+        Assert.All(result.Selected, s => Assert.DoesNotContain("khả năng đạt khám", s.Explain()));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class ScreeningPassTests
         // Rang buoc C6 tren p*q van duoc thoa
         Assert.True(withQ.ExpectedUnits >= withQ.RequiredExpectedUnits - 1e-6);
         Assert.Equal(withQ.Selected.Sum(s => s.Probability * 0.6), withQ.ExpectedUnits, 9);
-        Assert.All(withQ.Selected, s => Assert.Contains("kha nang dat kham", s.Explain()));
+        Assert.All(withQ.Selected, s => Assert.Contains("khả năng đạt khám", s.Explain()));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public class ScreeningPassTests
         var res = await Services.Dispatch(db, new RecordingNotifier()).DispatchAsync(r.Id);
 
         Assert.True(res.IsFeasible);
-        Assert.All(res.Selected, s => Assert.DoesNotContain("kha nang dat kham", s.Reason));
+        Assert.All(res.Selected, s => Assert.DoesNotContain("khả năng đạt khám", s.Reason));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class ScreeningPassTests
 
         Assert.True(res.IsFeasible);
         Assert.NotEmpty(res.Selected);
-        Assert.All(res.Selected, s => Assert.Contains("kha nang dat kham", s.Reason));
+        Assert.All(res.Selected, s => Assert.Contains("khả năng đạt khám", s.Reason));
         // Ky vong tinh tren p*q: dung bang tong p * 0,5
         Assert.Equal(Math.Round(res.Selected.Sum(s => s.PredictedProbability) * 0.5, 2),
                      res.ExpectedUnits, 1);

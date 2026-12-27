@@ -19,7 +19,7 @@ public sealed class WriteConflictFilter : IExceptionFilter
 
         context.Result = new ConflictObjectResult(new
         {
-            message = "Du lieu vua duoc cap nhat o noi khac. Hay tai lai roi thu lai."
+            message = "Dữ liệu vừa được cập nhật ở nơi khác. Hãy tải lại rồi thử lại."
         });
         context.ExceptionHandled = true;
     }

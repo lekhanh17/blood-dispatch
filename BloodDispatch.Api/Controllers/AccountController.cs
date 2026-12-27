@@ -88,7 +88,7 @@ public sealed class AccountController : ControllerBase
 
         var fullName = (dto.FullName ?? string.Empty).Trim();
         if (fullName.Length is < 2 or > 150)
-            return BadRequest(new { message = "Ho ten phai tu 2 den 150 ky tu." });
+            return BadRequest(new { message = "Họ tên phải từ 2 đến 150 ký tự." });
 
         user.FullName = fullName;
         user.PhoneNumber = string.IsNullOrWhiteSpace(dto.PhoneNumber)
@@ -99,7 +99,7 @@ public sealed class AccountController : ControllerBase
         if (!result.Succeeded)
             return BadRequest(new
             {
-                message = "Khong cap nhat duoc ho so.",
+                message = "Không cập nhật được hồ sơ.",
                 errors = result.Errors.Select(e => e.Description)
             });
 
@@ -118,10 +118,10 @@ public sealed class AccountController : ControllerBase
         if (user is null) return Unauthorized();
 
         if (string.IsNullOrWhiteSpace(dto.NewPassword) || dto.NewPassword.Length < 8)
-            return BadRequest(new { message = "Mat khau moi toi thieu 8 ky tu." });
+            return BadRequest(new { message = "Mật khẩu mới tối thiểu 8 ký tự." });
 
         if (dto.NewPassword == dto.CurrentPassword)
-            return BadRequest(new { message = "Mat khau moi phai khac mat khau cu." });
+            return BadRequest(new { message = "Mật khẩu mới phải khác mật khẩu cũ." });
 
         var result = await _users.ChangePasswordAsync(
             user, dto.CurrentPassword ?? string.Empty, dto.NewPassword);
@@ -134,8 +134,8 @@ public sealed class AccountController : ControllerBase
             return BadRequest(new
             {
                 message = wrongCurrent
-                    ? "Mat khau hien tai khong dung."
-                    : "Mat khau moi khong hop le.",
+                    ? "Mật khẩu hiện tại không đúng."
+                    : "Mật khẩu mới không hợp lệ.",
                 errors = result.Errors.Select(e => e.Description)
             });
         }
@@ -149,7 +149,7 @@ public sealed class AccountController : ControllerBase
 
         return Ok(new
         {
-            message = "Da doi mat khau. Cac thiet bi khac se phai dang nhap lai."
+            message = "Đã đổi mật khẩu. Các thiết bị khác sẽ phải đăng nhập lại."
         });
     }
 
@@ -163,10 +163,10 @@ public sealed class AccountController : ControllerBase
         if (user is null) return Unauthorized();
 
         if (file is null || file.Length == 0)
-            return BadRequest(new { message = "Chua chon tep anh." });
+            return BadRequest(new { message = "Chưa chọn tệp ảnh." });
 
         if (file.Length > MaxAvatarBytes)
-            return BadRequest(new { message = "Anh khong duoc lon hon 2 MB." });
+            return BadRequest(new { message = "Ảnh không được lớn hơn 2 MB." });
 
         // Doc 12 byte dau de nhan dang dinh dang THAT SU cua tep.
         // Khong tin duoi tep hay Content-Type do may khach gui len: nguoi ta
@@ -176,14 +176,14 @@ public sealed class AccountController : ControllerBase
         {
             int read = await peek.ReadAsync(header.AsMemory(0, 12), ct);
             if (read < 12)
-                return BadRequest(new { message = "Tep anh khong hop le." });
+                return BadRequest(new { message = "Tệp ảnh không hợp lệ." });
         }
 
         var extension = DetectImageExtension(header);
         if (extension is null)
             return BadRequest(new
             {
-                message = "Chi chap nhan anh JPG, PNG hoac WEBP."
+                message = "Chỉ chấp nhận ảnh JPG, PNG hoặc WEBP."
             });
 
         var folder = Path.Combine(WebRootPath(), AvatarFolder);
@@ -207,7 +207,7 @@ public sealed class AccountController : ControllerBase
         if (!update.Succeeded)
         {
             TryDeleteAvatarFile(user.AvatarUrl);
-            return BadRequest(new { message = "Khong luu duoc anh dai dien." });
+            return BadRequest(new { message = "Không lưu được ảnh đại diện." });
         }
 
         // Xoa anh cu sau khi da ghi anh moi thanh cong
@@ -229,7 +229,7 @@ public sealed class AccountController : ControllerBase
         await _users.UpdateAsync(user);
         TryDeleteAvatarFile(old);
 
-        return Ok(new { message = "Da xoa anh dai dien." });
+        return Ok(new { message = "Đã xóa ảnh đại diện." });
     }
 
     // =================================================================

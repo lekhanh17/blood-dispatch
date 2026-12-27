@@ -129,7 +129,7 @@ public class InventoryStoreAndDispatchTests
         Assert.Equal(0, good.UnitsAvailable);
         Assert.Equal(5, expired.UnitsAvailable);
         Assert.Equal(5, wrongComponent.UnitsAvailable);
-        Assert.Contains("Da lay 2 don vi tu kho", res.Message);
+        Assert.Contains("Đã lấy 2 đơn vị từ kho", res.Message);
 
         var saved = await db.BloodRequests.AsNoTracking().SingleAsync();
         Assert.Equal(2, saved.UnitsFulfilled);
@@ -302,7 +302,7 @@ public class InventoryStoreAndDispatchTests
 
         // Lan dau trung (noi khac lay 1, con 2); thu lai doc 2, lay 2 -> lo ve
         // 0, khong am, khong tru trung. Con thieu 1, khong co nguoi hien.
-        Assert.Contains("Da lay 2 don vi tu kho", res.Message);
+        Assert.Contains("Đã lấy 2 đơn vị từ kho", res.Message);
         using var check = TestDb.Create(name);
         Assert.Equal(0, (await check.BloodInventories.SingleAsync()).UnitsAvailable);
         Assert.Equal(2, (await check.BloodRequests.SingleAsync()).UnitsFulfilled);
@@ -326,7 +326,7 @@ public class InventoryStoreAndDispatchTests
         var res = await Services.Dispatch(db, new RecordingNotifier()).DispatchAsync(reqId);
 
         Assert.False(res.IsFeasible);
-        Assert.Contains("Kho vua thay doi", res.Message);
+        Assert.Contains("Kho vừa thay đổi", res.Message);
         using var check = TestDb.Create(name);
         Assert.Equal(3, (await check.BloodInventories.SingleAsync()).UnitsAvailable);   // chi bi noi khac lay 2
         Assert.Equal(0, (await check.BloodRequests.SingleAsync()).UnitsFulfilled);

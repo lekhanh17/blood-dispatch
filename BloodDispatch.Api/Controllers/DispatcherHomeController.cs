@@ -168,7 +168,7 @@ public sealed class DispatcherHomeController : ControllerBase
             .ToList();
 
         // --- Kho mau (chi khi xem mot benh vien) ---
-        string hospitalName = "Tat ca benh vien";
+        string hospitalName = "Tất cả bệnh viện";
         var inventory = new List<InventoryItemDto>();
         var supplyAlerts = new List<SupplyAlertDto>();
         bool forecastReady = false;
@@ -265,7 +265,7 @@ public sealed class DispatcherHomeController : ControllerBase
         if (arrival is null)
             return NotFound(new
             {
-                message = "Nguoi hien nay khong co loi goi dang den nao tai benh vien cua ban."
+                message = "Người hiến này không có lời gọi đang đến nào tại bệnh viện của bạn."
             });
         return Ok(arrival);
     }
@@ -280,7 +280,7 @@ public sealed class DispatcherHomeController : ControllerBase
         var scope = ResolveScope(requested);
         if (scope.Error is not null) return (Guid.Empty, scope.Error);
         if (scope.HospitalId is { } h) return (h, null);
-        return (Guid.Empty, BadRequest(new { message = "Chon benh vien tiep nhan (hospitalId)." }));
+        return (Guid.Empty, BadRequest(new { message = "Chọn bệnh viện tiếp nhận (hospitalId)." }));
     }
 
     private static async Task<ActionResult<T>> Run<T>(Func<Task<T>> work, ControllerBase c)
@@ -336,8 +336,8 @@ public sealed class DispatcherHomeController : ControllerBase
 
         return (null, StatusCode(StatusCodes.Status403Forbidden, new
         {
-            message = "Tai khoan dieu phoi vien nay chua duoc gan benh vien. "
-                    + "Lien he quan tri vien de duoc phan cong."
+            message = "Tài khoản điều phối viên này chưa được gán bệnh viện. "
+                    + "Liên hệ quản trị viên để được phân công."
         }));
     }
 

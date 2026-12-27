@@ -64,7 +64,7 @@ public class QrTokenServiceTests
         var late = svc.Verify(token, expires.AddSeconds(31));
         Assert.Equal(QrError.Expired, late.Error);
         Assert.False(late.Ok);
-        Assert.Contains("het han", late.Message);
+        Assert.Contains("hết hạn", late.Message);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class QrTokenServiceTests
     {
         var v = Qr.Service().Verify($"BLOODDISPATCH:DONOR:{Guid.NewGuid()}", Now);
         Assert.Equal(QrError.Legacy, v.Error);
-        Assert.Contains("cap nhat ung dung", v.Message);
+        Assert.Contains("cập nhật ứng dụng", v.Message);
     }
 
     [Fact]
@@ -274,14 +274,14 @@ public class CheckInServiceTests
 
         var a = (await svc.ScanAsync(Qr.For(gap.Id), h.Id)).Donor;
         Assert.False(a.EligibleNow);
-        Assert.StartsWith("Nguoi hien co the hien lai tu ngay", a.IneligibleReason);
+        Assert.StartsWith("Người hiến có thể hiến lại từ ngày", a.IneligibleReason);
 
         var b = await svc.ScanAsync(Qr.For(called.Id), h.Id);
         Assert.Equal("WalkIn", b.Kind);    // loi goi o benh vien khac khong phai Arrival o day
-        Assert.Contains("benh vien khac", b.Donor.IneligibleReason);
+        Assert.Contains("bệnh viện khác", b.Donor.IneligibleReason);
 
         var c = (await svc.ScanAsync(Qr.For(booked.Id), h.Id)).Donor;
-        Assert.Contains("da hen hien tai benh vien khac", c.IneligibleReason);
+        Assert.Contains("đã hẹn hiến tại bệnh viện khác", c.IneligibleReason);
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public class CheckInServiceTests
         Assert.Equal(OfferSeed.Today, (await db.Donors.AsNoTracking().SingleAsync()).LastDonationDate);
 
         var again = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RecordWalkInAsync(token, h.Id, null));
-        Assert.Contains("hien lai tu ngay", again.Message);
+        Assert.Contains("hiến lại từ ngày", again.Message);
         Assert.Single(db.Donations);
 
         // Ghi duoc nhom mau xet nghiem cho lan hien nay (tinh nang B)
@@ -366,11 +366,11 @@ public class CheckInServiceTests
         var svc = Svc(db);
 
         var e1 = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RecordWalkInAsync(Qr.For(arriving.Id), h.Id, null));
-        Assert.Contains("theo loi goi", e1.Message);
+        Assert.Contains("theo lời gọi", e1.Message);
         var e2 = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RecordWalkInAsync(Qr.For(booked.Id), h.Id, null));
-        Assert.Contains("theo lich hen", e2.Message);
+        Assert.Contains("theo lịch hẹn", e2.Message);
         var e3 = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RecordWalkInAsync(Qr.For(unfit.Id), h.Id, null));
-        Assert.StartsWith("Nguoi hien dang tam hoan", e3.Message);
+        Assert.StartsWith("Người hiến đang tạm hoãn", e3.Message);
 
         await Assert.ThrowsAsync<ArgumentException>(() => svc.RecordWalkInAsync(Qr.For(free.Id), h.Id, foreign.Id));
         await Assert.ThrowsAsync<ArgumentException>(() => svc.RecordWalkInAsync(Qr.For(free.Id), h.Id, negative.Id));

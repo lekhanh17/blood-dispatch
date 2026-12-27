@@ -47,7 +47,7 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         var now = DateTimeOffset.Now;
 
@@ -99,7 +99,7 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         var calls = await _db.Calls
             .Where(c => c.DonorId == donorId
@@ -147,7 +147,7 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         var history = await _db.Calls
             .Where(c => c.DonorId == donorId)
@@ -197,10 +197,10 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         if (dto.Accept && dto.HealthYes is null)
-            return BadRequest(new { message = "Can tra loi phan tu khai suc khoe truoc khi nhan loi." });
+            return BadRequest(new { message = "Cần trả lời phần tự khai sức khỏe trước khi nhận lời." });
 
         try
         {
@@ -235,12 +235,12 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         // Kiem tra o day de tra 400 ro rang, khong de ArgumentException roi
         // thanh loi 500 o tang duoi.
         if (!CallCancelReasons.IsValid(dto.Reason))
-            return BadRequest(new { message = "Hay chon ly do huy." });
+            return BadRequest(new { message = "Hãy chọn lý do hủy." });
 
         try
         {
@@ -274,7 +274,7 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         try
         {
@@ -295,7 +295,7 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         return await MapErrors(() => prep.SubmitPreScreeningAsync(id, donorId.Value, dto, ct));
     }
@@ -308,7 +308,7 @@ public sealed class CallsController : ControllerBase
     {
         var donorId = await GetDonorIdAsync(ct);
         if (donorId is null)
-            return NotFound(new { message = "Tai khoan nay chua co ho so nguoi hien." });
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
 
         return await MapErrors(() => prep.SetEtaAsync(id, donorId.Value, dto.Minutes, ct));
     }

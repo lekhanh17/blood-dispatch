@@ -85,22 +85,22 @@ public sealed class RequestsController : ControllerBase
             if (dto.HospitalId != mine)
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
-                    message = "Chi duoc tao yeu cau mau cho benh vien minh truc thuoc."
+                    message = "Chỉ được tạo yêu cầu máu cho bệnh viện mình trực thuộc."
                 });
         }
 
         if (dto.UnitsNeeded is < 1 or > 20)
-            return BadRequest(new { message = "So don vi mau phai tu 1 den 20." });
+            return BadRequest(new { message = "Số đơn vị máu phải từ 1 đến 20." });
 
         if (!Enum.IsDefined(dto.Component))
-            return BadRequest(new { message = "Che pham khong hop le." });
+            return BadRequest(new { message = "Chế phẩm không hợp lệ." });
 
         if (dto.Deadline <= DateTimeOffset.Now)
-            return BadRequest(new { message = "Han chot phai o tuong lai." });
+            return BadRequest(new { message = "Hạn chót phải ở tương lai." });
 
         var hospitalExists = await _db.Hospitals.AnyAsync(h => h.Id == dto.HospitalId, ct);
         if (!hospitalExists)
-            return BadRequest(new { message = "Khong tim thay benh vien." });
+            return BadRequest(new { message = "Không tìm thấy bệnh viện." });
 
         var request = new BloodRequest
         {
@@ -410,7 +410,7 @@ public sealed class RequestsController : ControllerBase
     {
         if (!await CanAccessAsync(id, ct)) return NotFoundRequest(id);
         if (!Enum.IsDefined(dto.Channel))
-            return BadRequest(new { message = "Kenh lien he khong hop le." });
+            return BadRequest(new { message = "Kênh liên hệ không hợp lệ." });
 
         var row = await (from c in _db.Calls
                          where c.Id == callId && c.CallRound.BloodRequestId == id
@@ -427,7 +427,7 @@ public sealed class RequestsController : ControllerBase
                         .FirstOrDefaultAsync(ct);
 
         if (row is null)
-            return NotFound(new { message = "Khong tim thay loi goi nay trong yeu cau." });
+            return NotFound(new { message = "Không tìm thấy lời gọi này trong yêu cầu." });
 
         var now = DateTimeOffset.Now;
         var decision = DirectContactPolicy.Decide(
@@ -439,10 +439,10 @@ public sealed class RequestsController : ControllerBase
             string message = decision.State switch
             {
                 ContactState.Waiting =>
-                    $"Cho thong bao trong app them mot chut: lien he truc tiep duoc tu {decision.AvailableAt!.Value.ToLocalTime():HH:mm}.",
-                ContactState.NoConsent => "Nguoi hien chua dong y cho lien he truc tiep.",
-                ContactState.NoPhone => "Tai khoan nay chua co so dien thoai.",
-                _ => "Loi goi nay khong con lien he truc tiep duoc."
+                    $"Chờ thông báo trong app thêm một chút: liên hệ trực tiếp được từ {decision.AvailableAt!.Value.ToLocalTime():HH:mm}.",
+                ContactState.NoConsent => "Người hiến chưa đồng ý cho liên hệ trực tiếp.",
+                ContactState.NoPhone => "Tài khoản này chưa có số điện thoại.",
+                _ => "Lời gọi này không còn liên hệ trực tiếp được."
             };
             return Conflict(new { message, state = decision.State.ToString(), availableAt = decision.AvailableAt });
         }
@@ -459,7 +459,7 @@ public sealed class RequestsController : ControllerBase
         catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
         {
             // Nguoi hien vua tra loi / loi goi vua doi trang thai: tai lai de xem.
-            return Conflict(new { message = "Loi goi vua thay doi trang thai, hay tai lai man hinh." });
+            return Conflict(new { message = "Lời gọi vừa thay đổi trạng thái, hãy tải lại màn hình." });
         }
 
         return Ok(new DirectContactResultDto
@@ -603,13 +603,13 @@ public sealed class RequestsController : ControllerBase
     /// ke xau do duoc benh vien nao dang co ca kho mau.
     /// </summary>
     private ActionResult NotFoundRequest(Guid id)
-        => NotFound(new { message = $"Khong tim thay yeu cau {id}" });
+        => NotFound(new { message = $"Không tìm thấy yêu cầu {id}" });
 
     private ActionResult NoHospitalAssigned()
         => StatusCode(StatusCodes.Status403Forbidden, new
         {
-            message = "Tai khoan dieu phoi vien nay chua duoc gan benh vien. "
-                    + "Lien he quan tri vien de duoc phan cong."
+            message = "Tài khoản điều phối viên này chưa được gán bệnh viện. "
+                    + "Liên hệ quản trị viên để được phân công."
         });
 
     private Guid GetCurrentUserId()

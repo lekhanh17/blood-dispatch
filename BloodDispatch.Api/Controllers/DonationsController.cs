@@ -32,7 +32,7 @@ public sealed class DonationsController : ControllerBase
 
         // Dieu phoi vien chua gan benh vien: khong thay don vi nao.
         if (!isAdmin && scope is null)
-            return NotFound(new { message = "Khong tim thay lan hien nay." });
+            return NotFound(new { message = "Không tìm thấy lần hiến này." });
 
         Guid? userId = Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var u) ? u : null;
 
@@ -47,7 +47,7 @@ public sealed class DonationsController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            return NotFound(new { message = "Khong tim thay lan hien nay." });
+            return NotFound(new { message = "Không tìm thấy lần hiến này." });
         }
         catch (InvalidOperationException e)
         {

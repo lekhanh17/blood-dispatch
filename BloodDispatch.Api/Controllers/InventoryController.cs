@@ -84,11 +84,11 @@ public sealed class InventoryController : ControllerBase
         Guid hid = scope.HospitalId;
 
         if (!Enum.IsDefined(dto.BloodGroup) || !Enum.IsDefined(dto.RhFactor))
-            return BadRequest(new { message = "Nhom mau khong hop le." });
+            return BadRequest(new { message = "Nhóm máu không hợp lệ." });
         if (!Enum.IsDefined(dto.Component))
-            return BadRequest(new { message = "Che pham khong hop le." });
+            return BadRequest(new { message = "Chế phẩm không hợp lệ." });
         if (dto.Units is < 1 or > 500)
-            return BadRequest(new { message = "So don vi moi lan nhap phai tu 1 den 500." });
+            return BadRequest(new { message = "Số đơn vị mỗi lần nhập phải từ 1 đến 500." });
 
         var now = DateTimeOffset.Now;
         var today = Today(now);
@@ -96,15 +96,15 @@ public sealed class InventoryController : ControllerBase
 
         // Han trong qua khu: nhap nham, hoac tui da het han khong duoc nhap kho.
         if (expiry < today)
-            return BadRequest(new { message = "Han dung da qua. Khong nhap tui mau het han vao kho." });
+            return BadRequest(new { message = "Hạn dùng đã qua. Không nhập túi máu hết hạn vào kho." });
 
         // Han xa hon thoi gian bao quan toi da cua che pham: gan nhu chac
         // chan go nham nam / thang.
         if (expiry > ComponentInfo.DefaultExpiry(dto.Component, today))
             return BadRequest(new
             {
-                message = $"Han dung vuot qua thoi gian bao quan toi da cua che pham "
-                        + $"({ComponentInfo.ShelfLifeDays(dto.Component)} ngay). Kiem tra lai ngay tren nhan."
+                message = $"Hạn dùng vượt quá thời gian bảo quản tối đa của chế phẩm "
+                        + $"({ComponentInfo.ShelfLifeDays(dto.Component)} ngày). Kiểm tra lại ngày trên nhãn."
             });
 
         if (!await _db.Hospitals.AnyAsync(h => h.Id == hid, ct))
@@ -151,17 +151,17 @@ public sealed class InventoryController : ControllerBase
         Guid id, [FromBody] AdjustLotDto dto, CancellationToken ct)
     {
         if (dto.Units is < 0 or > 9999)
-            return BadRequest(new { message = "So don vi phai tu 0 den 9999." });
+            return BadRequest(new { message = "Số đơn vị phải từ 0 đến 9999." });
         if (dto.Reason is not (InventoryMovementReason.Adjusted
                             or InventoryMovementReason.Issued
                             or InventoryMovementReason.Expired))
-            return BadRequest(new { message = "Ly do sua kho khong hop le." });
+            return BadRequest(new { message = "Lý do sửa kho không hợp lệ." });
 
         var lot = await _db.BloodInventories.FirstOrDefaultAsync(i => i.Id == id, ct);
 
         // Lo cua benh vien khac: tra 404 nhu khong ton tai, khong lo thong tin.
         if (lot is null || !CanTouch(lot.HospitalId))
-            return NotFound(new { message = "Khong tim thay lo mau nay." });
+            return NotFound(new { message = "Không tìm thấy lô máu này." });
 
         if (lot.UnitsAvailable != dto.ExpectedUnits)
             return LotChanged();
@@ -170,7 +170,7 @@ public sealed class InventoryController : ControllerBase
 
         // "Da phat" va "Huy" chi lam GIAM; tang thi phai la nhap lo / kiem ke.
         if (delta > 0 && dto.Reason != InventoryMovementReason.Adjusted)
-            return BadRequest(new { message = "Muon tang so don vi hay nhap lo moi hoac chon kiem ke." });
+            return BadRequest(new { message = "Muốn tăng số đơn vị hãy nhập lô mới hoặc chọn kiểm kê." });
 
         if (delta == 0) return Ok(await LoadAsync(lot.HospitalId, ct));
 
@@ -354,8 +354,8 @@ public sealed class InventoryController : ControllerBase
 
     private ActionResult LotChanged() => Conflict(new
     {
-        message = "Kho vua thay doi (he thong da lay mau cho mot yeu cau, hoac nguoi khac vua sua). "
-                + "Hay tai lai roi thao tac lai."
+        message = "Kho vừa thay đổi (hệ thống đã lấy máu cho một yêu cầu, hoặc người khác vừa sửa). "
+                + "Hãy tải lại rồi thao tác lại."
     });
 
     /// <summary>Dieu phoi vien chi dung vao kho benh vien minh; Admin moi kho.</summary>
@@ -375,22 +375,22 @@ public sealed class InventoryController : ControllerBase
         if (User.IsInRole("Admin"))
         {
             if (requested is { } id) return (id, null);
-            return (Guid.Empty, BadRequest(new { message = "Quan tri vien can chi ro hospitalId." }));
+            return (Guid.Empty, BadRequest(new { message = "Quản trị viên cần chỉ rõ hospitalId." }));
         }
 
         var claim = User.FindFirst("hospitalId")?.Value;
         if (!Guid.TryParse(claim, out var mine))
             return (Guid.Empty, StatusCode(StatusCodes.Status403Forbidden, new
             {
-                message = "Tai khoan dieu phoi vien nay chua duoc gan benh vien. "
-                        + "Lien he quan tri vien de duoc phan cong."
+                message = "Tài khoản điều phối viên này chưa được gán bệnh viện. "
+                        + "Liên hệ quản trị viên để được phân công."
             }));
 
         return (mine, null);
     }
 
     private ActionResult HospitalNotFound()
-        => NotFound(new { message = "Khong tim thay benh vien." });
+        => NotFound(new { message = "Không tìm thấy bệnh viện." });
 
     private Guid? GetCurrentUserId()
     {

@@ -138,21 +138,21 @@ public sealed class OfferService
     public static string? ProfileProblem(Donor d, DateOnly date, DateTimeOffset windowStart)
     {
         if (!d.HealthEligible)
-            return "Ho so suc khoe dang ghi chua du dieu kien hien mau.";
+            return "Hồ sơ sức khỏe đang ghi chưa đủ điều kiện hiến máu.";
 
         if (d.DeferredUntil is { } until && until > windowStart)
-            return $"Ban dang tam hoan hien mau den {until.ToLocalTime():dd/MM/yyyy}.";
+            return $"Bạn đang tạm hoãn hiến máu đến {until.ToLocalTime():dd/MM/yyyy}.";
 
         if (NextEligibleDate(d) is { } next && next > date)
-            return $"Ban co the hien lai tu ngay {next:dd/MM/yyyy}.";
+            return $"Bạn có thể hiến lại từ ngày {next:dd/MM/yyyy}.";
 
         int age = date.Year - d.DateOfBirth.Year;
         if (d.DateOfBirth.AddYears(age) > date) age--;
         if (age < Rules.MinAge || age > Rules.MaxAge)
-            return $"Do tuoi hien mau la tu {Rules.MinAge} den {Rules.MaxAge}.";
+            return $"Độ tuổi hiến máu là từ {Rules.MinAge} đến {Rules.MaxAge}.";
 
         if (d.WeightKg < Rules.MinWeightFor(d.Gender))
-            return $"Can nang toi thieu de hien mau la {Rules.MinWeightFor(d.Gender):0} kg.";
+            return $"Cân nặng tối thiểu để hiến máu là {Rules.MinWeightFor(d.Gender):0} kg.";
 
         return null;
     }
@@ -170,7 +170,7 @@ public sealed class OfferService
             c => c.DonorId == donorId && c.ResponseStatus == CallResponseStatus.Accepted
                  && c.CallRound.BloodRequest.Status == RequestStatus.Open, ct);
         if (onTheWay)
-            return "Ban dang tren duong toi mot ca cap cuu - hoan thanh xong roi dang ky sau.";
+            return "Bạn đang trên đường tới một ca cấp cứu - hoàn thành xong rồi đăng ký sau.";
 
         var others = await _db.DonationOffers
             .Where(o => o.DonorId == donorId && o.Id != exceptOfferId
@@ -178,14 +178,14 @@ public sealed class OfferService
             .Select(o => new { o.Status, o.WindowEnd })
             .ToListAsync(ct);
         if (others.Any(o => OfferRules.IsActive(o.Status, o.WindowEnd, now)))
-            return "Ban da co mot dang ky hien mau dang cho xu ly.";
+            return "Bạn đã có một đăng ký hiến máu đang chờ xử lý.";
 
         return null;
     }
 
     private async Task<Donor> DonorOfUserAsync(Guid userId, CancellationToken ct) =>
         await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct)
-        ?? throw new KeyNotFoundException("Tai khoan nay chua co ho so nguoi hien.");
+        ?? throw new KeyNotFoundException("Tài khoản này chưa có hồ sơ người hiến.");
 
     public async Task<OfferEligibilityDto> EligibilityAsync(Guid userId, CancellationToken ct = default)
     {
@@ -212,7 +212,7 @@ public sealed class OfferService
             // Ly do cu the theo ngay cuoi cua so (thuong la gian cach / tam hoan).
             var (start, _) = OfferRules.Window(latest, OfferSlot.Morning);
             reason = ProfileProblem(donor, latest, start)
-                     ?? $"Khong con khung gio nao trong {OfferRules.MaxDaysAhead} ngay toi.";
+                     ?? $"Không còn khung giờ nào trong {OfferRules.MaxDaysAhead} ngày tới.";
         }
 
         return new OfferEligibilityDto
@@ -239,21 +239,21 @@ public sealed class OfferService
     public async Task<MyOfferDto> CreateAsync(Guid userId, CreateOfferDto dto, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(dto.Slot))
-            throw new ArgumentException("Khung gio khong hop le.");
+            throw new ArgumentException("Khung giờ không hợp lệ.");
 
         var donor = await DonorOfUserAsync(userId, ct);
         var now = DateTimeOffset.Now;
         var today = DateOnly.FromDateTime(now.LocalDateTime);
 
         if (dto.PreferredDate < today || dto.PreferredDate > today.AddDays(OfferRules.MaxDaysAhead - 1))
-            throw new ArgumentException($"Chi dang ky duoc trong {OfferRules.MaxDaysAhead} ngay toi.");
+            throw new ArgumentException($"Chỉ đăng ký được trong {OfferRules.MaxDaysAhead} ngày tới.");
 
         var (start, end) = OfferRules.Window(dto.PreferredDate, dto.Slot);
         if (end <= now)
-            throw new ArgumentException("Khung gio nay da qua.");
+            throw new ArgumentException("Khung giờ này đã qua.");
 
         var hospital = await _db.Hospitals.FirstOrDefaultAsync(h => h.Id == dto.HospitalId, ct)
-                       ?? throw new KeyNotFoundException("Khong tim thay benh vien.");
+                       ?? throw new KeyNotFoundException("Không tìm thấy bệnh viện.");
 
         var problem = ProfileProblem(donor, dto.PreferredDate, start)
                       ?? await BusyProblemAsync(donor.Id, null, now, ct);
@@ -295,7 +295,7 @@ public sealed class OfferService
         {
             // Chi muc duy nhat co loc (mot dang ky Pending / Accepted moi nguoi):
             // hai lan bam gui cung luc.
-            throw new InvalidOperationException("Ban da co mot dang ky hien mau dang cho xu ly.");
+            throw new InvalidOperationException("Bạn đã có một đăng ký hiến máu đang chờ xử lý.");
         }
 
         string group = BloodTestService.Format(donor.BloodGroup, donor.RhFactor);
@@ -329,10 +329,10 @@ public sealed class OfferService
         // Dang ky cua nguoi khac: "khong tim thay" (chong IDOR).
         var offer = await _db.DonationOffers.Include(o => o.Hospital)
                         .FirstOrDefaultAsync(o => o.Id == offerId && o.DonorId == donor.Id, ct)
-                    ?? throw new KeyNotFoundException("Khong tim thay dang ky nay.");
+                    ?? throw new KeyNotFoundException("Không tìm thấy đăng ký này.");
 
         if (OfferRules.Effective(offer.Status, offer.WindowEnd, now) is not (OfferStatus.Pending or OfferStatus.Accepted))
-            throw new InvalidOperationException("Dang ky nay da ket thuc, khong huy duoc.");
+            throw new InvalidOperationException("Đăng ký này đã kết thúc, không hủy được.");
 
         bool wasAccepted = offer.Status == OfferStatus.Accepted;
         offer.Status = OfferStatus.Cancelled;
@@ -432,7 +432,7 @@ public sealed class OfferService
                 var date = o.ScheduledAt is { } s ? DateOnly.FromDateTime(s.LocalDateTime) : o.PreferredDate;
                 problem = ProfileProblem(d, date, o.ScheduledAt ?? o.WindowStart);
                 if (problem is null && onTheWaySet.Contains(d.Id))
-                    problem = "Nguoi hien dang tren duong toi mot ca cap cuu.";
+                    problem = "Người hiến đang trên đường tới một ca cấp cứu.";
             }
 
             int age = now.Year - d.DateOfBirth.Year;
@@ -494,7 +494,7 @@ public sealed class OfferService
 
         // Dang ky cua benh vien khac: 404, khong de lo dang ky nao ton tai.
         if (offer is null || (scope is { } mine && offer.HospitalId != mine))
-            throw new KeyNotFoundException("Khong tim thay dang ky nay.");
+            throw new KeyNotFoundException("Không tìm thấy đăng ký này.");
         return offer;
     }
 
@@ -506,15 +506,15 @@ public sealed class OfferService
 
         if (OfferRules.Effective(offer.Status, offer.WindowEnd, now) != OfferStatus.Pending)
             throw new InvalidOperationException(offer.Status == OfferStatus.Pending
-                ? "Da qua khung gio nguoi hien dang ky."
-                : "Dang ky nay khong con cho xac nhan.");
+                ? "Đã qua khung giờ người hiến đăng ký."
+                : "Đăng ký này không còn chờ xác nhận.");
 
         // Mac dinh: dau khung gio; neu khung da bat dau thi lam tron len 15 phut toi.
         var at = scheduledAt ?? (offer.WindowStart > now ? offer.WindowStart : RoundUp(now, 15));
         if (at < offer.WindowStart || at > offer.WindowEnd)
-            throw new ArgumentException("Gio hen phai nam trong khung gio nguoi hien da chon.");
+            throw new ArgumentException("Giờ hẹn phải nằm trong khung giờ người hiến đã chọn.");
         if (at < now.AddMinutes(-5))
-            throw new ArgumentException("Gio hen da qua.");
+            throw new ArgumentException("Giờ hẹn đã qua.");
 
         var problem = ProfileProblem(offer.Donor, DateOnly.FromDateTime(at.LocalDateTime), at)
                       ?? await BusyProblemAsync(offer.DonorId, offer.Id, now, ct);
@@ -531,20 +531,20 @@ public sealed class OfferService
             $"{offer.Hospital.Name} hẹn bạn lúc {at.ToLocalTime():HH:mm} ngày {at.ToLocalTime():dd/MM}. Cảm ơn bạn!",
             offer.Id);
 
-        return Result(offer, "Da nhan lich hien mau.");
+        return Result(offer, "Đã nhận lịch hiến máu.");
     }
 
     public async Task<OfferActionResultDto> DeclineAsync(
         Guid offerId, Guid? scope, string reasonCode, Guid? userId, CancellationToken ct = default)
     {
         if (!OfferRules.IsValidReason(reasonCode))
-            throw new ArgumentException("Ly do tu choi khong hop le.");
+            throw new ArgumentException("Lý do từ chối không hợp lệ.");
 
         var offer = await LoadForHospitalAsync(offerId, scope, ct);
         var now = DateTimeOffset.Now;
 
         if (OfferRules.Effective(offer.Status, offer.WindowEnd, now) is not (OfferStatus.Pending or OfferStatus.Accepted))
-            throw new InvalidOperationException("Dang ky nay da ket thuc.");
+            throw new InvalidOperationException("Đăng ký này đã kết thúc.");
 
         bool wasAccepted = offer.Status == OfferStatus.Accepted;
         offer.Status = OfferStatus.Declined;
@@ -560,7 +560,7 @@ public sealed class OfferService
             $"{offer.Hospital.Name}: {reasonText}. Cảm ơn bạn đã đăng ký!",
             offer.Id);
 
-        return Result(offer, "Da tu choi dang ky.");
+        return Result(offer, "Đã từ chối đăng ký.");
     }
 
     public async Task<OfferActionResultDto> CompleteAsync(
@@ -571,14 +571,14 @@ public sealed class OfferService
         var today = DateOnly.FromDateTime(now.LocalDateTime);
 
         if (offer.Status != OfferStatus.Accepted)
-            throw new InvalidOperationException("Chi danh dau Da hien cho lich da hen.");
+            throw new InvalidOperationException("Chỉ đánh dấu Đã hiến cho lịch đã hẹn.");
 
         var donor = offer.Donor;
 
         // Giua luc hen va luc den, nguoi hien co the vua hien o noi khac.
         if (NextEligibleDate(donor) is { } next && next > today)
             throw new InvalidOperationException(
-                $"Nguoi hien da hien ngay {donor.LastDonationDate:dd/MM/yyyy}, chua du gian cach (hien lai tu {next:dd/MM/yyyy}).");
+                $"Người hiến đã hiến ngày {donor.LastDonationDate:dd/MM/yyyy}, chưa đủ giãn cách (hiến lại từ {next:dd/MM/yyyy}).");
 
         // Cung dieu kien voi nguoi tu den: sau luc hen ho co the vua bi tam
         // hoan, hoac vua nhan mot loi goi khan.
@@ -587,7 +587,7 @@ public sealed class OfferService
         if (await _db.Calls.AnyAsync(c => c.DonorId == donor.Id
                 && c.ResponseStatus == CallResponseStatus.Accepted
                 && c.CallRound.BloodRequest.Status == RequestStatus.Open, ct))
-            throw new InvalidOperationException("Nguoi hien dang nhan mot loi goi khan - xac nhan Da hien theo loi goi do.");
+            throw new InvalidOperationException("Người hiến đang nhận một lời gọi khẩn - xác nhận Đã hiến theo lời gọi đó.");
 
         // Lan hien tu dang ky la mau toan phan (dung chung voi nguoi tu den - tinh nang D).
         var request = await WholeBloodDonation.LoadTargetAsync(_db, bloodRequestId, offer.HospitalId, donor, ct);
@@ -600,8 +600,8 @@ public sealed class OfferService
         await SaveOfferAsync(ct);
 
         var res = Result(offer, request is null
-            ? "Da ghi nhan lan hien."
-            : $"Da ghi nhan lan hien va tinh vao yeu cau {BloodTestService.Format(request.BloodGroup, request.RhFactor)}.");
+            ? "Đã ghi nhận lần hiến."
+            : $"Đã ghi nhận lần hiến và tính vào yêu cầu {BloodTestService.Format(request.BloodGroup, request.RhFactor)}.");
         res.DonationId = donation.Id;
         res.CountedTowardRequest = request is not null;
         res.RequestStatus = request?.Status.ToString();
@@ -614,15 +614,15 @@ public sealed class OfferService
         var now = DateTimeOffset.Now;
 
         if (offer.Status != OfferStatus.Accepted)
-            throw new InvalidOperationException("Chi danh dau Khong den cho lich da hen.");
+            throw new InvalidOperationException("Chỉ đánh dấu Không đến cho lịch đã hẹn.");
         if (offer.ScheduledAt is { } at && at > now)
-            throw new InvalidOperationException($"Chua toi gio hen ({at.ToLocalTime():HH:mm dd/MM}).");
+            throw new InvalidOperationException($"Chưa tới giờ hẹn ({at.ToLocalTime():HH:mm dd/MM}).");
 
         offer.Status = OfferStatus.NoShow;
         offer.ClosedAt = now;
         await SaveOfferAsync(ct);
 
-        return Result(offer, "Da danh dau khong den.");
+        return Result(offer, "Đã đánh dấu không đến.");
     }
 
     /// <summary>
@@ -688,10 +688,10 @@ public sealed class OfferService
         Message = message
     };
 
-    /// <summary>Ly do viet cho nguoi hien ("Ban...") doi sang loi cho nhan vien.</summary>
+    /// <summary>Ly do viet cho nguoi hien ("Bạn...") doi sang loi cho nhan vien.</summary>
     private static string ToStaffText(string donorText) =>
-        donorText.StartsWith("Ban ", StringComparison.Ordinal)
-            ? "Nguoi hien " + donorText[4..]
+        donorText.StartsWith("Bạn ", StringComparison.Ordinal)
+            ? "Người hiến " + donorText[4..]
             : donorText;
 
     private static DateTimeOffset RoundUp(DateTimeOffset t, int minutes)
@@ -709,7 +709,7 @@ public sealed class OfferService
         }
         catch (DbUpdateException e) when (DbWriteConflicts.IsWriteConflict(e))
         {
-            throw new InvalidOperationException("Dang ky vua duoc cap nhat o noi khac, hay tai lai man hinh.");
+            throw new InvalidOperationException("Đăng ký vừa được cập nhật ở nơi khác, hãy tải lại màn hình.");
         }
     }
 

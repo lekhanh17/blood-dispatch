@@ -9,6 +9,18 @@
 -- Chay lai nhieu lan khong sao: migration nao da co thi bo qua. May da chay
 -- "dotnet ef database update" cung chay duoc, chi con phan ten benh vien.
 -- =====================================================================
+USE [BloodDispatch];
+GO
+
+-- Chot chan: khong co bang Donors nghia la dang o NHAM database / may chu.
+-- Bo qua toan bo phan con lai, khong ghi gi vao database do.
+IF OBJECT_ID(N'dbo.Donors') IS NULL
+BEGIN
+    RAISERROR(N'Database nay khong phai BloodDispatch (khong co bang Donors). Khong thay doi gi. Hay ket noi dung may chu roi chay lai.', 16, 1);
+    SET NOEXEC ON;
+END;
+GO
+
 BEGIN TRANSACTION;
 GO
 
@@ -253,4 +265,7 @@ UPDATE [Hospitals] SET [Name] = N'Bệnh viện Nhân dân 115', [AddressText] =
 WHERE [Id] = 'b0d3b545-b7a9-4f8e-80d8-f3a0e148715e' AND [Name] = N'Benh vien Nhan dan 115' AND [AddressText] = N'527 Su Van Hanh, Quan 10';
 UPDATE [Hospitals] SET [Name] = N'Bệnh viện Truyền máu Huyết học TP.HCM', [AddressText] = N'118 Hồng Bàng, Quận 5'
 WHERE [Id] = '7811d307-7598-49eb-9235-f55d3e25c16c' AND [Name] = N'Benh vien Truyen mau Huyet hoc TP.HCM' AND [AddressText] = N'118 Hong Bang, Quan 5';
+GO
+
+SET NOEXEC OFF;
 GO

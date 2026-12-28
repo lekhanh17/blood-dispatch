@@ -145,6 +145,15 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("LastContactAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("LastContactByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("LastContactChannel")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("PredictedProbability")
                         .HasPrecision(5, 4)
                         .HasColumnType("decimal(5,4)");
@@ -285,14 +294,36 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<int>("Component")
                         .HasColumnType("int");
 
+                    b.Property<int?>("DeclaredBloodGroup")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DeclaredRhFactor")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("DonatedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("DonorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ExcludedFromRequest")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("HospitalId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("TestedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("TestedBloodGroup")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TestedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("TestedRhFactor")
+                        .HasColumnType("int");
 
                     b.Property<int>("VolumeMl")
                         .HasColumnType("int");
@@ -306,6 +337,75 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.HasIndex("DonorId", "DonatedAt");
 
                     b.ToTable("Donations");
+                });
+
+            modelBuilder.Entity("BloodDispatch.Domain.Entities.DonationOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BloodRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DeclineReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("DonationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DonorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("PreferredDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("RespondedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ScheduledAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Slot")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("WindowEnd")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DonorId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DonationOffers_ActivePerDonor")
+                        .HasFilter("[Status] IN (1, 2)");
+
+                    b.HasIndex("DonorId", "Status");
+
+                    b.HasIndex("HospitalId", "Status");
+
+                    b.HasIndex("Status", "WindowEnd");
+
+                    b.ToTable("DonationOffers");
                 });
 
             modelBuilder.Entity("BloodDispatch.Domain.Entities.Donor", b =>
@@ -322,6 +422,12 @@ namespace BloodDispatch.Infrastructure.Migrations
                     b.Property<int>("BloodGroup")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("BloodGroupVerifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("BloodGroupVerifiedHospitalId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -329,6 +435,9 @@ namespace BloodDispatch.Infrastructure.Migrations
                         .HasColumnType("date");
 
                     b.Property<DateTimeOffset?>("DeferredUntil")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DirectContactConsentAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<int>("Gender")
@@ -772,6 +881,25 @@ namespace BloodDispatch.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("BloodRequest");
+
+                    b.Navigation("Donor");
+
+                    b.Navigation("Hospital");
+                });
+
+            modelBuilder.Entity("BloodDispatch.Domain.Entities.DonationOffer", b =>
+                {
+                    b.HasOne("BloodDispatch.Domain.Entities.Donor", "Donor")
+                        .WithMany()
+                        .HasForeignKey("DonorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BloodDispatch.Domain.Entities.Hospital", "Hospital")
+                        .WithMany()
+                        .HasForeignKey("HospitalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Donor");
 

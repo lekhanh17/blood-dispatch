@@ -7,11 +7,48 @@ import 'models.dart';
 // bang DecisionLogs, nen phia ung dung khong phai tu doc JSON.
 // =====================================================================
 
+/// Trang thai lien he truc tiep - trung chuoi enum ContactState cua may chu.
+class ContactStates {
+  ContactStates._();
+
+  /// Khong lien he (tu choi, het han, ca da dong...).
+  static const String none = 'None';
+
+  /// Da nhan loi: ten + so co san.
+  static const String visible = 'Visible';
+
+  /// Chua tra loi, da dong y, da cho du lau: so lay khi bam lien he.
+  static const String available = 'Available';
+
+  /// Da dong y nhung loi goi vua gui: cho toi contactAvailableAt.
+  static const String waiting = 'Waiting';
+
+  /// Chua dong y lien he truc tiep.
+  static const String noConsent = 'NoConsent';
+
+  /// Duoc phep nhung khong co so dien thoai.
+  static const String noPhone = 'NoPhone';
+}
+
 class CallItem {
   final String id;
   final String donorId;
   final String displayName;
   final String bloodGroupText;
+
+  // ---- Tinh nang B: nhom mau da xac minh ----
+
+  /// Nhom mau nguoi hien da duoc benh vien xet nghiem xac minh.
+  final bool bloodGroupVerified;
+
+  /// Lan hien tuong ung (chi khi Donated) - de ghi ket qua xet nghiem.
+  final String? donationId;
+
+  /// Nhom mau theo xet nghiem cua don vi nay. Null = chua ghi.
+  final String? testedBloodGroupText;
+
+  /// Don vi khong dung duoc cho yeu cau (sai nhom), da tru khoi so da du.
+  final bool excludedFromRequest;
 
   /// Pending / Accepted / Declined / Snoozed / Expired / Donated / NoShow /
   /// HealthDeferred / CancelledByDonor / RequestClosed
@@ -35,6 +72,17 @@ class CallItem {
   final String? contactName;
   final String? contactPhone;
 
+  /// Lien he truc tiep (goi / SMS / Zalo) - xem ContactStates.
+  final String contactState;
+
+  /// Waiting: tu luc nay moi duoc lien he truc tiep.
+  final DateTime? contactAvailableAt;
+
+  /// Lan lien he truc tiep gan nhat cua dieu phoi vien.
+  final DateTime? lastContactAt;
+  final String? lastContactChannel;
+  final String? lastContactByName;
+
   final DateTime sentAt;
   final DateTime expiresAt;
   final DateTime? respondedAt;
@@ -56,6 +104,10 @@ class CallItem {
     required this.donorId,
     required this.displayName,
     required this.bloodGroupText,
+    this.bloodGroupVerified = false,
+    this.donationId,
+    this.testedBloodGroupText,
+    this.excludedFromRequest = false,
     required this.status,
     this.cancelReasonText,
     this.cancelledAt,
@@ -64,6 +116,11 @@ class CallItem {
     this.preScreeningStatus,
     this.contactName,
     this.contactPhone,
+    this.contactState = ContactStates.none,
+    this.contactAvailableAt,
+    this.lastContactAt,
+    this.lastContactChannel,
+    this.lastContactByName,
     required this.sentAt,
     required this.expiresAt,
     required this.respondedAt,
@@ -94,6 +151,22 @@ class CallItem {
   /// Da nhan loi, dang cho dieu phoi vien xac nhan tai benh vien
   bool get awaitingConfirmation => status == 'Accepted';
 
+  /// Da hien that (dieu phoi vien da xac nhan tai benh vien).
+  bool get donated => status == 'Donated';
+
+  /// Da hien, co ma lan hien va chua ghi ket qua xet nghiem nhom mau.
+  bool get needsBloodTest =>
+      donated && donationId != null && testedBloodGroupText == null;
+
+  /// Duoc bam Goi / SMS / Zalo ngay bay gio.
+  bool get canContact =>
+      contactState == ContactStates.visible ||
+      contactState == ContactStates.available;
+
+  /// Chua tra loi va con trong han (may chu da loai loi goi het han / ca da dong).
+  bool get awaitingReply =>
+      status == 'Pending' && contactState != ContactStates.none;
+
   bool get preScreeningFlagged => preScreeningStatus == 'Flagged';
   bool get preScreeningSubmitted => preScreeningStatus != null;
 
@@ -110,6 +183,10 @@ class CallItem {
         donorId: j['donorId'] as String,
         displayName: (j['displayName'] ?? '') as String,
         bloodGroupText: (j['bloodGroupText'] ?? '') as String,
+        bloodGroupVerified: (j['bloodGroupVerified'] ?? false) as bool,
+        donationId: j['donationId'] as String?,
+        testedBloodGroupText: j['testedBloodGroupText'] as String?,
+        excludedFromRequest: (j['excludedFromRequest'] ?? false) as bool,
         status: (j['status'] ?? 'Pending') as String,
         cancelReasonText: j['cancelReasonText'] as String?,
         cancelledAt: j['cancelledAt'] == null
@@ -122,6 +199,15 @@ class CallItem {
         preScreeningStatus: j['preScreeningStatus'] as String?,
         contactName: j['contactName'] as String?,
         contactPhone: j['contactPhone'] as String?,
+        contactState: (j['contactState'] ?? ContactStates.none) as String,
+        contactAvailableAt: j['contactAvailableAt'] == null
+            ? null
+            : DateTime.tryParse(j['contactAvailableAt'] as String),
+        lastContactAt: j['lastContactAt'] == null
+            ? null
+            : DateTime.tryParse(j['lastContactAt'] as String),
+        lastContactChannel: j['lastContactChannel'] as String?,
+        lastContactByName: j['lastContactByName'] as String?,
         sentAt: DateTime.parse(j['sentAt'] as String),
         expiresAt: DateTime.parse(j['expiresAt'] as String),
         respondedAt: j['respondedAt'] == null
@@ -248,6 +334,26 @@ class RequestDetail {
           for (final CallItem c in r.calls)
             if (c.awaitingConfirmation) c,
       ];
+
+  /// Nguoi duoc goi chua tra loi (con trong han), gui som nhat truoc.
+  List<CallItem> get awaitingReply => [
+        for (final CallRoundItem r in rounds)
+          for (final CallItem c in r.calls)
+            if (c.awaitingReply) c,
+      ]..sort((CallItem a, CallItem b) => a.sentAt.compareTo(b.sentAt));
+
+  /// Da hien (moi dot goi) - noi ghi ket qua xet nghiem nhom mau.
+  /// Chua ghi ket qua len dau de dieu phoi vien thay viec con lai.
+  List<CallItem> get donated => [
+        for (final CallRoundItem r in rounds)
+          for (final CallItem c in r.calls)
+            if (c.donated) c,
+      ]..sort((CallItem a, CallItem b) {
+          if (a.needsBloodTest != b.needsBloodTest) {
+            return a.needsBloodTest ? -1 : 1;
+          }
+          return a.sentAt.compareTo(b.sentAt);
+        });
 
   factory RequestDetail.fromJson(Map<String, dynamic> j) => RequestDetail(
         request:

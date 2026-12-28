@@ -7,16 +7,19 @@ import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../models/dispatcher_home.dart';
 import '../models/inventory.dart';
-import '../models/models.dart';
 import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
+import '../providers/offer_provider.dart';
 import '../providers/request_provider.dart';
 import 'ai_performance_screen.dart';
 import 'arrival_check_in_screen.dart';
 import 'create_request_screen.dart';
 import 'inventory_screen.dart';
+import 'blood_test_widgets.dart';
+import 'offers_inbox_screen.dart';
 import 'qr_scan_screen.dart';
 import 'request_detail_screen.dart';
+import 'walk_in_screen.dart';
 
 // =====================================================================
 // TRANG CHU DIEU PHOI VIEN
@@ -120,6 +123,17 @@ class DispatcherDashboardScreen extends ConsumerWidget {
                   onRequests: onOpenRequests,
                 ),
                 const SizedBox(height: AppSpacing.md),
+                // Tinh nang C: nguoi hien chu dong dang ky hien.
+                OffersTile(
+                  pending: h.pendingOffers,
+                  upcoming: h.upcomingOffers,
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(
+                        builder: (_) => const OffersInboxScreen(),
+                      ))
+                      .then((_) => ref.invalidate(dispatcherHomeProvider)),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 _AiPerformanceTile(
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -184,19 +198,71 @@ class DispatcherDashboardScreen extends ConsumerWidget {
 
   /// Quet the nguoi hien -> tim loi goi dang den -> man hinh tiep nhan
   /// (phieu khai truoc, gio den, lich su hien) -> xac nhan "Da hien".
+  /// Tinh nang D: quet ma ky so -> dang toi theo loi goi (man tiep nhan
+  /// cu) / co lich hen / tu den (man tiep nhan moi).
   Future<void> _scan(BuildContext context, WidgetRef ref) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
-    final String? donorId = await Navigator.of(context).push<String>(
+    final String? qr = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const QrScanScreen()),
     );
-    if (donorId == null || !context.mounted) return;
+    if (qr == null || !context.mounted) return;
 
     try {
-      final ArrivalLookup a =
-          await ref.read(dispatcherHomeRepositoryProvider).findArrival(donorId);
+      final ScanResult s =
+          await ref.read(dispatcherHomeRepositoryProvider).scan(qr);
       if (!context.mounted) return;
 
+      if (s.kind == ScanKinds.arrival && s.arrival != null) {
+        await _checkInArrival(context, ref, s.arrival!);
+        return;
+      }
+
+      final WalkInChoice? choice = await Navigator.of(context).push<WalkInChoice>(
+        MaterialPageRoute(builder: (_) => WalkInScreen(scan: s)),
+      );
+      if (choice == null || !context.mounted) return;
+
+      final String? donationId = await submitWalkIn(
+        scan: s,
+        qr: qr,
+        choice: choice,
+        offers: ref.read(offerRepositoryProvider),
+        home: ref.read(dispatcherHomeRepositoryProvider),
+      );
+
+      _refresh(ref);
+      ref.invalidate(offersInboxProvider);
+      if (!context.mounted) return;
+      messenger.showSnackBar(SnackBar(
+        content: Text('Đã ghi nhận ${s.donor.name} hiến máu.'),
+        duration: const Duration(seconds: 10),
+        // Tinh nang B: ghi nhom mau xet nghiem khi co ket qua.
+        action: donationId == null || donationId.isEmpty
+            ? null
+            : SnackBarAction(
+                label: 'Ghi nhóm máu',
+                onPressed: () => recordBloodTest(
+                  context,
+                  donationId: donationId,
+                  donorName: s.donor.name,
+                  currentGroupText: s.donor.bloodGroupText,
+                  onSaved: () => _refresh(ref),
+                ),
+              ),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+      ));
+    }
+  }
+
+  /// Nguoi dang toi theo loi goi khan: man tiep nhan cu (phieu khai truoc).
+  Future<void> _checkInArrival(
+      BuildContext context, WidgetRef ref, ArrivalLookup a) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
       final bool? ok = await Navigator.of(context).push<bool>(
         MaterialPageRoute(builder: (_) => ArrivalCheckInScreen(arrival: a)),
       );
@@ -392,6 +458,65 @@ class _ShortcutTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: AppText.captionMd.copyWith(fontWeight: FontWeight.w700),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// O mo hop thu "Nguoi hien dang ky" (tinh nang C)
+// =====================================================================
+class OffersTile extends StatelessWidget {
+  const OffersTile({
+    super.key,
+    required this.pending,
+    required this.upcoming,
+    required this.onTap,
+  });
+
+  final int pending;
+  final int upcoming;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final String sub = pending == 0 && upcoming == 0
+        ? 'Chưa có đăng ký mới'
+        : [
+            if (pending > 0) '$pending chờ xác nhận',
+            if (upcoming > 0) '$upcoming lịch đã hẹn',
+          ].join(' · ');
+
+    return Pressable(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        children: [
+          const Icon(Icons.event_available_outlined, color: AppColors.primary),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Người hiến đăng ký', style: AppText.bodyStrong),
+                Text(sub, style: AppText.captionSm),
+              ],
+            ),
+          ),
+          if (pending > 0) ...[
+            Semantics(
+              label: '$pending đăng ký chờ xác nhận',
+              excludeSemantics: true,
+              child: Pill(
+                text: '$pending',
+                background: AppColors.ink,
+                foreground: AppColors.onDark,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          const Icon(Icons.chevron_right, color: AppColors.mute),
         ],
       ),
     );

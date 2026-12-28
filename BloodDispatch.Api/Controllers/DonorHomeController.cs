@@ -50,7 +50,38 @@ public sealed class DonorHomeController : ControllerBase
         (BloodGroup.O,  RhFactor.Positive), (BloodGroup.O,  RhFactor.Negative)
     };
 
-    public DonorHomeController(AppDbContext db) => _db = db;
+    private readonly QrTokenService? _qr;
+
+    public DonorHomeController(AppDbContext db, QrTokenService? qr = null)
+    {
+        _db = db;
+        _qr = qr;
+    }
+
+    /// <summary>
+    /// Tinh nang D: ma QR ky so, het han sau vai phut. The nguoi hien goi lai
+    /// truoc khi het han de doi ma - anh chup man hinh cu khong dung duoc.
+    /// </summary>
+    [HttpGet("/api/donors/me/qr")]
+    public async Task<ActionResult<DonorQrDto>> GetQr(CancellationToken ct)
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(claim, out var userId)) return Unauthorized();
+        if (_qr is null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+        var donorId = await _db.Donors.Where(d => d.UserId == userId).Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
+        if (donorId is null)
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
+
+        var (token, expires) = _qr.Issue(donorId.Value, DateTimeOffset.Now);
+        return Ok(new DonorQrDto
+        {
+            Payload = token, ExpiresAt = expires, ExpiresInSeconds = SecondsLeft(expires)
+        });
+    }
+
+    private static int SecondsLeft(DateTimeOffset expires) =>
+        Math.Max(0, (int)(expires - DateTimeOffset.Now).TotalSeconds);
 
     [HttpGet]
     public async Task<ActionResult<DonorHomeDto>> Get(CancellationToken ct)
@@ -183,10 +214,15 @@ public sealed class DonorHomeController : ControllerBase
                 .ToList();
         }
 
+        // Tinh nang D: ma ky so co han thay cho ma co dinh "BLOODDISPATCH:DONOR:<id>".
+        var qr = _qr?.Issue(donor.Id, DateTimeOffset.Now) ?? (Token: string.Empty, ExpiresAt: DateTimeOffset.Now);
+
         return Ok(new DonorHomeDto
         {
             DonorId = donor.Id,
-            QrPayload = $"BLOODDISPATCH:DONOR:{donor.Id}",
+            QrPayload = qr.Token,
+            QrExpiresAt = qr.ExpiresAt,
+            QrExpiresInSeconds = SecondsLeft(qr.ExpiresAt),
             DeferredUntil = donor.DeferredUntil is { } until && until > DateTimeOffset.Now ? until : null,
             Achievements = achievements,
             Compatibility = compatibility,

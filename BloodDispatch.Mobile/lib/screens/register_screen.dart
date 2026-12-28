@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../core/design_tokens.dart';
 import '../core/widgets.dart';
 import '../providers/register_provider.dart';
+import 'direct_contact_consent.dart';
 import 'location_picker_screen.dart';
 
 // =====================================================================
@@ -66,6 +67,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   String? _weightError;
 
   bool _busy = false;
+
+  /// Dong y lien he truc tiep - mac dinh TAT, nguoi dung tu bat.
+  bool _allowDirectContact = false;
   String? _error;
 
   static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
@@ -187,6 +191,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               latitude: _location!.latitude,
               longitude: _location!.longitude,
               addressText: _address.text.trim(),
+              allowDirectContact: _allowDirectContact,
             ),
           );
 
@@ -391,6 +396,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         label: 'Địa chỉ (không bắt buộc)',
         hint: 'Số nhà, đường, phường, quận',
         textInputAction: TextInputAction.done,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      DirectContactConsentTile(
+        value: _allowDirectContact,
+        onChanged: (bool v) => setState(() => _allowDirectContact = v),
       ),
 
       if (_profileError != null) ...[

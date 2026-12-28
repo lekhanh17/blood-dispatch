@@ -37,6 +37,25 @@ public class Donor
     /// </summary>
     public BloodComponent? LastDonationComponent { get; set; }
 
+    /// <summary>
+    /// Luc nguoi hien DONG Y cho benh vien goi dien / nhan SMS / Zalo truc
+    /// tiep khi chua tra loi loi goi trong app. Null = chua dong y (mac dinh):
+    /// so dien thoai chi lo ra khi ho da nhan loi, nhu truoc. Luu thoi diem
+    /// chu khong luu bool de chung minh duoc da xin dong y tu luc nao (Luat
+    /// Bao ve du lieu ca nhan 2025); rut lai thi tro ve null.
+    /// </summary>
+    public DateTimeOffset? DirectContactConsentAt { get; set; }
+
+    /// <summary>
+    /// Luc nhom mau duoc XAC MINH bang xet nghiem cua benh vien (ghi theo mot
+    /// lan hien - Donation.TestedAt). Null = nhom mau con la TU KHAI luc dang
+    /// ky: bo giai tinh ky vong nhan them he so GroupConfidence (mac dinh 0,9).
+    /// </summary>
+    public DateTimeOffset? BloodGroupVerifiedAt { get; set; }
+
+    /// <summary>Benh vien da xet nghiem va xac minh nhom mau gan nhat.</summary>
+    public Guid? BloodGroupVerifiedHospitalId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -68,6 +87,26 @@ public class Donation
 
     /// <summary>Che pham da hien (muc 6.4) - theo che pham cua yeu cau.</summary>
     public BloodComponent Component { get; set; } = BloodComponent.WholeBlood;
+
+    // ---- Ket qua xet nghiem nhom mau cua don vi nay (tinh nang B) ----
+    // Moi don vi mau deu duoc xet nghiem ABO/Rh truoc khi dua vao su dung.
+    // Ghi MOT lan; null = chua ghi ket qua.
+
+    public BloodGroup? TestedBloodGroup { get; set; }
+    public RhFactor? TestedRhFactor { get; set; }
+
+    /// <summary>Nhom mau nguoi hien dang khai luc ghi ket qua (de doi chieu ve sau).</summary>
+    public BloodGroup? DeclaredBloodGroup { get; set; }
+    public RhFactor? DeclaredRhFactor { get; set; }
+
+    public DateTimeOffset? TestedAt { get; set; }
+    public Guid? TestedByUserId { get; set; }
+
+    /// <summary>
+    /// true = nhom mau xet nghiem KHONG dung duoc cho benh nhan cua yeu cau,
+    /// don vi nay da bi tru khoi so don vi da du (UnitsFulfilled).
+    /// </summary>
+    public bool ExcludedFromRequest { get; set; }
 
     public Donor Donor { get; set; } = null!;
     public Hospital Hospital { get; set; } = null!;
@@ -156,6 +195,17 @@ public class Call
     /// TravelTimeMinutes va ghi ro la uoc tinh.
     /// </summary>
     public DateTimeOffset? EtaAt { get; set; }
+
+    /// <summary>
+    /// Lan gan nhat dieu phoi vien lien he truc tiep (goi / SMS / Zalo) voi
+    /// nguoi nay cho loi goi nay. Hien tren man chi tiet de dieu phoi vien
+    /// khac khong goi chong len; dong thoi la nhat ky moi lan lo so dien thoai.
+    /// </summary>
+    public DateTimeOffset? LastContactAt { get; set; }
+    public ContactChannel? LastContactChannel { get; set; }
+
+    /// <summary>Tai khoan dieu phoi vien da lien he (khong dat khoa ngoai: chi de tra cuu ten).</summary>
+    public Guid? LastContactByUserId { get; set; }
 
     public CallRound CallRound { get; set; } = null!;
     public Donor Donor { get; set; } = null!;
@@ -267,4 +317,50 @@ public class DecisionLog
     public DateTimeOffset CreatedAt { get; set; }
 
     public CallRound CallRound { get; set; } = null!;
+}
+/// <summary>
+/// Tinh nang C - nguoi hien CHU DONG dang ky hien tai mot benh vien (thuong
+/// la benh vien dang thieu nhom mau cua ho). Benh vien xac nhan gio hen,
+/// tu choi, roi danh dau da hien / khong den.
+/// </summary>
+public class DonationOffer
+{
+    public Guid Id { get; set; }
+    public Guid DonorId { get; set; }
+    public Guid HospitalId { get; set; }
+
+    /// <summary>Ngay va khung gio nguoi hien chon.</summary>
+    public DateOnly PreferredDate { get; set; }
+    public OfferSlot Slot { get; set; }
+
+    /// <summary>
+    /// Khung gio tinh ra luc tao (gio dia phuong cua may chu). Luu san de
+    /// tac vu don dep loc thang bang SQL: qua WindowEnd ma van Pending -> Expired.
+    /// </summary>
+    public DateTimeOffset WindowStart { get; set; }
+    public DateTimeOffset WindowEnd { get; set; }
+
+    public OfferStatus Status { get; set; } = OfferStatus.Pending;
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Gio hen benh vien chot (Accepted).</summary>
+    public DateTimeOffset? ScheduledAt { get; set; }
+
+    public DateTimeOffset? RespondedAt { get; set; }
+    public Guid? RespondedByUserId { get; set; }
+
+    /// <summary>Ma ly do tu choi (OfferRules.DeclineReasons).</summary>
+    public string? DeclineReason { get; set; }
+
+    /// <summary>Luc ket thuc (Declined / Cancelled / Completed / NoShow / Expired).</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>Lan hien duoc tao khi Completed.</summary>
+    public Guid? DonationId { get; set; }
+
+    /// <summary>Yeu cau mau ma don vi nay duoc tinh vao (neu co).</summary>
+    public Guid? BloodRequestId { get; set; }
+
+    public Donor Donor { get; set; } = null!;
+    public Hospital Hospital { get; set; } = null!;
 }

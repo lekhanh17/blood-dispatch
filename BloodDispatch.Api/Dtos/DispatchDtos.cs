@@ -61,6 +61,9 @@ public sealed class SelectedDonorDto
     public string DisplayName { get; set; } = string.Empty;
     public string BloodGroupText { get; set; } = string.Empty;
 
+    /// <summary>Nhom mau da duoc benh vien xet nghiem xac minh (tinh nang B).</summary>
+    public bool BloodGroupVerified { get; set; }
+
     public double DistanceKm { get; set; }
     public int TravelTimeMinutes { get; set; }
     public double PredictedProbability { get; set; }

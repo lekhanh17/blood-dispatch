@@ -35,12 +35,31 @@ class DonorRepository {
     return DonorHome.fromJson(res.data as Map<String, dynamic>);
   }
 
+  /// Tinh nang D: ma QR moi (ky so, het han sau vai phut).
+  Future<DonorQr> fetchQr() async {
+    final res = await _dio.get('/donors/me/qr');
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không làm mới được mã QR'));
+    }
+    return DonorQr.fromJson(res.data as Map<String, dynamic>);
+  }
+
   Future<void> setAvailability(bool isAvailable) async {
     final res = await _dio.put('/donors/me/availability', data: {
       'isAvailable': isAvailable,
     });
     if (res.statusCode != 200) {
       throw Exception(readErrorMessage(res, 'Không cập nhật được trạng thái'));
+    }
+  }
+
+  /// Bat / tat dong y cho benh vien lien he truc tiep (goi / SMS / Zalo).
+  Future<void> setDirectContact(bool allow) async {
+    final res = await _dio.put('/donors/me/direct-contact', data: {
+      'allow': allow,
+    });
+    if (res.statusCode != 200) {
+      throw Exception(readErrorMessage(res, 'Không cập nhật được lựa chọn'));
     }
   }
 

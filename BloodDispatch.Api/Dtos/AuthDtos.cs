@@ -26,6 +26,12 @@ public sealed class RegisterDto
     public double Longitude { get; set; }
 
     public string AddressText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Dong y cho benh vien goi / SMS / Zalo truc tiep khi chua tra loi loi
+    /// goi trong app. Mac dinh false: phai tu tay bat (dong y ro rang).
+    /// </summary>
+    public bool AllowDirectContact { get; set; }
 }
 
 public sealed class LoginDto
@@ -89,11 +95,33 @@ public sealed class DonorProfileDto
     public double? Latitude { get; set; }
     /// <summary>Kinh do nha.</summary>
     public double? Longitude { get; set; }
+
+    /// <summary>Da dong y cho benh vien lien he truc tiep (goi / SMS / Zalo).</summary>
+    public bool AllowDirectContact { get; set; }
+    public DateTimeOffset? DirectContactConsentAt { get; set; }
+
+    // ---- Tinh nang B ----
+
+    /// <summary>Nhom mau da duoc benh vien xet nghiem xac minh; false = tu khai.</summary>
+    public bool BloodGroupVerified { get; set; }
+    public DateTimeOffset? BloodGroupVerifiedAt { get; set; }
+    public string? BloodGroupVerifiedHospitalName { get; set; }
+
+    /// <summary>
+    /// Nhom mau nguoi hien da khai truoc khi xet nghiem cho ket qua KHAC (vi du
+    /// khai O+, xet nghiem A+). Null = khop hoac chua xet nghiem.
+    /// </summary>
+    public string? DeclaredBloodGroupText { get; set; }
 }
 
 public sealed class AvailabilityDto
 {
     public bool IsAvailable { get; set; }
+}
+
+public sealed class DirectContactConsentDto
+{
+    public bool Allow { get; set; }
 }
 
 public sealed class RegisterDeviceDto

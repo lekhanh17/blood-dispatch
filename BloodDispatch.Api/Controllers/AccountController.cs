@@ -87,8 +87,8 @@ public sealed class AccountController : ControllerBase
         if (user is null) return Unauthorized();
 
         var fullName = (dto.FullName ?? string.Empty).Trim();
-        if (fullName.Length is < 2 or > 150)
-            return BadRequest(new { message = "Họ tên phải từ 2 đến 150 ký tự." });
+        if (ProfileRules.NameProblem(fullName) is { } nameProblem)
+            return BadRequest(new { message = nameProblem });
 
         user.FullName = fullName;
         user.PhoneNumber = string.IsNullOrWhiteSpace(dto.PhoneNumber)

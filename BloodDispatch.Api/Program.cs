@@ -115,17 +115,30 @@ ScreeningPassModel? screeningPass = builder.Configuration.GetValue("Dispatch:Scr
         builder.Configuration.GetValue("Dispatch:ScreeningPass:RepeatRate", 0.9))
     : null;
 
+// Tinh nang B - do tin cay nhom mau g_i: nguoi chua duoc benh vien xet nghiem
+// xac minh tinh ky vong nhan UnverifiedRate (gia dinh 0,9 - xem GroupConfidenceModel).
+GroupConfidenceModel? groupConfidence = builder.Configuration.GetValue("Dispatch:GroupVerification:Enabled", false)
+    ? new GroupConfidenceModel(
+        builder.Configuration.GetValue("Dispatch:GroupVerification:UnverifiedRate", 0.9))
+    : null;
+
 tuning = tuning with
 {
     EnforceCallLimit = builder.Configuration.GetValue("Dispatch:EnforceCallLimit", true),
     PinnedDonorIds = pinnedDonorIds.ToHashSet(),
-    ScreeningPass = screeningPass
+    ScreeningPass = screeningPass,
+    GroupConfidence = groupConfidence
 };
 builder.Services.AddSingleton(tuning);
 
 // Hai dich vu duoi co dung AppDbContext nen phai Scoped theo vong doi request.
 builder.Services.AddScoped<DispatchService>();
 builder.Services.AddScoped<ArrivalPrepService>();
+builder.Services.AddScoped<BloodTestService>();
+builder.Services.AddScoped<OfferService>();
+// Tinh nang D: ma QR ky so (khoa suy tu Jwt:Key neu khong co Qr:SigningKey).
+builder.Services.AddSingleton<QrTokenService>();
+builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<TokenService>();
 
 // --- Thong bao day ---
@@ -195,6 +208,10 @@ builder.Services.AddHttpClient("osrm", c =>
 // duong chim bay nhu cu. Khong dung may chu cong khai o tren cho viec nay:
 // moi lan dieu phoi hoi ca tram diem, may chu cong khai se chan.
 builder.Services.Configure<RoutingOptions>(builder.Configuration.GetSection(RoutingOptions.Section));
+
+// Lien he truc tiep nguoi hien (goi / SMS / Zalo): loi goi chua tra loi
+// phai cho bay nhieu phut moi duoc lien he.
+builder.Services.Configure<DirectContactOptions>(builder.Configuration.GetSection(DirectContactOptions.Section));
 var routing = builder.Configuration.GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions();
 if (routing.Enabled && !Uri.TryCreate(routing.BaseUrl, UriKind.Absolute, out _))
     throw new InvalidOperationException(
@@ -207,7 +224,7 @@ builder.Services.AddSingleton<ITravelTimeProvider, OsrmTravelTimeProvider>();
 // loi goi het thoi han phan hoi sang Expired.
 builder.Services.AddHostedService<ExpiryCleanupService>();
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(o => o.Filters.Add(new WriteConflictFilter()))
     .AddJsonOptions(o =>
     {
         // Tra enum duoi dang chuoi ("A", "Positive") thay vi so (1, 1).

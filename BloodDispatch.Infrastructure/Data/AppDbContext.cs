@@ -42,6 +42,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<BloodInventory> BloodInventories => Set<BloodInventory>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<DecisionLog> DecisionLogs => Set<DecisionLog>();
+    public DbSet<DonationOffer> DonationOffers => Set<DonationOffer>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -84,10 +85,49 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.HasIndex(d => new { d.DonorId, d.DonatedAt });
             e.HasOne(d => d.Donor).WithMany(x => x.Donations)
              .HasForeignKey(d => d.DonorId).OnDelete(DeleteBehavior.Restrict);
+
+            // Tinh nang B: hai nguoi cung ghi ket qua xet nghiem mot don vi
+            // (hoac bam hai lan) - lenh sau that bai ro rang thay vi tru don
+            // vi khoi yeu cau hai lan. Khong doi cot, chi doi cau UPDATE.
+            e.Property(d => d.TestedAt).IsConcurrencyToken();
         });
+
+        // Tinh nang C - dang ky hien chu dong.
+        b.Entity<DonationOffer>(e =>
+        {
+            // Hop thu cua benh vien va "dang ky cua toi" deu loc theo trang thai.
+            e.HasIndex(o => new { o.HospitalId, o.Status });
+            e.HasIndex(o => new { o.DonorId, o.Status });
+            // Moi nguoi hien toi da MOT dang ky Pending / Accepted: hai lan bam
+            // gui cung luc thi lan sau bi SQL Server chan (loi 2601 -> 409).
+            // CSDL bo nho trong kiem thu khong kiem chi muc nay.
+            e.HasIndex(o => o.DonorId)
+             .IsUnique()
+             .HasFilter("[Status] IN (1, 2)")
+             .HasDatabaseName("UX_DonationOffers_ActivePerDonor");
+            // Tac vu don dep: Pending qua WindowEnd -> Expired.
+            e.HasIndex(o => new { o.Status, o.WindowEnd });
+            e.Property(o => o.DeclineReason).HasMaxLength(32);
+            e.HasOne(o => o.Donor).WithMany()
+             .HasForeignKey(o => o.DonorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(o => o.Hospital).WithMany()
+             .HasForeignKey(o => o.HospitalId).OnDelete(DeleteBehavior.Restrict);
+            // Nguoi hien huy dung luc benh vien bam Nhan (hoac hai dieu phoi
+            // vien bam cung luc): lenh sau that bai ro rang thay vi ghi de.
+            e.Property(o => o.Status).IsConcurrencyToken();
+        });
+
+        // Bon duong cung ghi "da hien" cho mot nguoi (loi goi, lich hen, nguoi
+        // tu den, hai may chu): lenh sau thay ngay hien da doi thi that bai,
+        // khong tao lan hien thu hai. Khong doi cot, chi doi cau UPDATE.
+        b.Entity<Donor>().Property(d => d.LastDonationDate).IsConcurrencyToken();
 
         b.Entity<BloodRequest>(e =>
         {
+            // So don vi duoc cong / tru theo kieu doc-roi-ghi o nhieu noi: hai
+            // nguoi bam cung luc thi lenh sau bao 409 thay vi lam mat mot don vi.
+            e.Property(r => r.UnitsFulfilled).IsConcurrencyToken();
+
             e.HasIndex(r => new { r.Status, r.Deadline });
             e.HasOne(r => r.Hospital).WithMany(h => h.BloodRequests)
              .HasForeignKey(r => r.HospitalId).OnDelete(DeleteBehavior.Restrict);

@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using BloodDispatch.Api.Dtos;
+using BloodDispatch.Api.Services;
 using BloodDispatch.Domain.Entities;
 using BloodDispatch.Infrastructure.Data;
 using BloodDispatch.Optimization;
@@ -66,6 +67,21 @@ public sealed class DonorsController : ControllerBase
         int age = today.Year - donor.DateOfBirth.Year;
         if (donor.DateOfBirth.AddYears(age) > today) age--;
 
+        // Tinh nang B: noi xac minh + nhom mau da khai neu xet nghiem khac.
+        string? verifiedBy = donor.BloodGroupVerifiedHospitalId is { } vh
+            ? await _db.Hospitals.Where(h => h.Id == vh).Select(h => h.Name).FirstOrDefaultAsync(ct)
+            : null;
+        var lastTest = await _db.Donations
+            .Where(x => x.DonorId == donor.Id && x.TestedAt != null)
+            .OrderByDescending(x => x.TestedAt)
+            .Select(x => new { x.DeclaredBloodGroup, x.DeclaredRhFactor, x.TestedBloodGroup, x.TestedRhFactor })
+            .FirstOrDefaultAsync(ct);
+        string? declaredDiffers =
+            lastTest is { DeclaredBloodGroup: { } dg, DeclaredRhFactor: { } dr }
+            && (dg != lastTest.TestedBloodGroup || dr != lastTest.TestedRhFactor)
+                ? BloodTestService.Format(dg, dr)
+                : null;
+
         return Ok(new DonorProfileDto
         {
             DonorId = donor.Id,
@@ -83,7 +99,48 @@ public sealed class DonorsController : ControllerBase
             EligibleNow = nextEligible is null || nextEligible <= today,
             CallsReceivedLast30Days = recentCalls,
             Latitude = donor.Location?.Y,
-            Longitude = donor.Location?.X
+            Longitude = donor.Location?.X,
+            AllowDirectContact = donor.DirectContactConsentAt is not null,
+            DirectContactConsentAt = donor.DirectContactConsentAt,
+            BloodGroupVerified = donor.BloodGroupVerifiedAt is not null,
+            BloodGroupVerifiedAt = donor.BloodGroupVerifiedAt,
+            BloodGroupVerifiedHospitalName = verifiedBy,
+            DeclaredBloodGroupText = declaredDiffers
+        });
+    }
+
+    // -----------------------------------------------------------------
+    /// <summary>
+    /// Bat / tat dong y cho benh vien goi dien, nhan SMS, Zalo truc tiep khi
+    /// chua tra loi loi goi. Tat co hieu luc ngay: man dieu phoi vien thoi
+    /// cho lien he voi cac loi goi dang cho cua nguoi nay.
+    /// </summary>
+    [HttpPut("me/direct-contact")]
+    public async Task<IActionResult> SetDirectContact(
+        [FromBody] DirectContactConsentDto dto, CancellationToken ct)
+    {
+        var userId = GetUserId();
+
+        var donor = await _db.Donors.FirstOrDefaultAsync(d => d.UserId == userId, ct);
+        if (donor is null)
+            return NotFound(new { message = "Tài khoản này chưa có hồ sơ người hiến." });
+
+        // Bat lai khi dang bat: giu nguyen thoi diem dong y ban dau.
+        if (dto.Allow && donor.DirectContactConsentAt is null)
+            donor.DirectContactConsentAt = DateTimeOffset.Now;
+        else if (!dto.Allow)
+            donor.DirectContactConsentAt = null;
+
+        donor.UpdatedAt = DateTimeOffset.Now;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            allowDirectContact = donor.DirectContactConsentAt is not null,
+            directContactConsentAt = donor.DirectContactConsentAt,
+            message = donor.DirectContactConsentAt is not null
+                ? "Bệnh viện có thể gọi, nhắn SMS hoặc Zalo khi bạn chưa trả lời lời gọi."
+                : "Bệnh viện chỉ liên hệ bạn qua thông báo trong app."
         });
     }
 
@@ -122,8 +179,9 @@ public sealed class DonorsController : ControllerBase
     public async Task<IActionResult> RegisterDevice(
         [FromBody] RegisterDeviceDto dto, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(dto.FcmToken))
-            return BadRequest(new { message = "Thiếu mã thiết bị." });
+        if (string.IsNullOrWhiteSpace(dto.FcmToken) || dto.FcmToken.Length > 500
+            || dto.Platform is { Length: > 20 })
+            return BadRequest(new { message = "Mã thiết bị không hợp lệ." });
 
         var userId = GetUserId();
 

@@ -25,6 +25,25 @@ public enum CallResponseStatus { Pending = 1, Accepted = 2, Declined = 3, Snooze
 
 public enum NotificationChannel { Fcm = 1, Sms = 2, Zalo = 3 }
 
+// Kenh dieu phoi vien TU lien he nguoi hien bang app co san tren may
+// (muc lien he truc tiep). Khac NotificationChannel: day la nguoi goi tay,
+// khong phai he thong gui. Luu dang so - chi THEM o cuoi.
+public enum ContactChannel { Phone = 1, Sms = 2, Zalo = 3 }
+
+// Tinh nang C - nguoi hien chu dong dang ky hien tai mot benh vien.
+// Pending   = cho benh vien xac nhan
+// Accepted  = benh vien da nhan, co gio hen (ScheduledAt)
+// Declined  = benh vien tu choi (co ly do) hoac huy lich da hen
+// Cancelled = nguoi hien tu huy
+// Completed = da den va da hien (tao Donation)
+// NoShow    = da hen nhung khong den
+// Expired   = het khung gio ma benh vien chua xu ly (Pending), hoac lich da hen
+//             qua 12 gio ma khong ai danh dau Da hien / Khong den
+public enum OfferStatus { Pending = 1, Accepted = 2, Declined = 3, Cancelled = 4, Completed = 5, NoShow = 6, Expired = 7 }
+
+// Khung gio tiep nhan hien mau trong ngay (xem OfferRules).
+public enum OfferSlot { Morning = 1, Afternoon = 2 }
+
 // Che pham mau (muc 6.4). Yeu cau mau ghi ro can che pham nao; kho dem
 // theo che pham. Platelets / Plasma: nguoi hien hien bang GAN TACH.
 // Luu dang so - chi THEM o cuoi, khong doi so cu.

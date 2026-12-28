@@ -14,6 +14,8 @@ internal sealed class RecordingNotifier : INotificationSender
 
     public List<(Guid RequestId, int CallCount)> CallBatches { get; } = new();
     public List<(Guid RequestId, string Title, string Body)> DispatcherMessages { get; } = new();
+    public List<(Guid HospitalId, string Title, string Body, IReadOnlyDictionary<string, string> Data)> HospitalMessages { get; } = new();
+    public List<(Guid DonorId, string Title, string Body, IReadOnlyDictionary<string, string> Data)> DonorMessages { get; } = new();
 
     /// <summary>true = gia lap Firebase loi: nem loi, khong ghi gi.</summary>
     public bool Fail { get; set; }
@@ -40,6 +42,20 @@ internal sealed class RecordingNotifier : INotificationSender
     {
         await BeforeSendAsync();
         lock (_gate) DispatcherMessages.Add((request.Id, title, body));
+    }
+
+    public async Task NotifyHospitalAsync(Guid hospitalId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default)
+    {
+        await BeforeSendAsync();
+        lock (_gate) HospitalMessages.Add((hospitalId, title, body, data));
+    }
+
+    public async Task NotifyDonorAsync(Guid donorId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default)
+    {
+        await BeforeSendAsync();
+        lock (_gate) DonorMessages.Add((donorId, title, body, data));
     }
 
     /// <summary>DispatchService gui thong bao NEN - ghi nho de cho no gui xong.</summary>

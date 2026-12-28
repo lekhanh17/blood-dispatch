@@ -24,6 +24,7 @@ class RegisterRequest {
     required this.latitude,
     required this.longitude,
     required this.addressText,
+    this.allowDirectContact = false,
   });
 
   final String fullName;
@@ -46,6 +47,9 @@ class RegisterRequest {
   final double longitude;
   final String addressText;
 
+  /// Dong y cho benh vien goi / SMS / Zalo khi chua tra loi loi goi.
+  final bool allowDirectContact;
+
   Map<String, dynamic> toJson() => {
         'fullName': fullName,
         'email': email,
@@ -60,6 +64,7 @@ class RegisterRequest {
         'latitude': latitude,
         'longitude': longitude,
         'addressText': addressText,
+        'allowDirectContact': allowDirectContact,
       };
 
   static String _dateOnly(DateTime d) =>

@@ -8,8 +8,10 @@ import '../core/design_tokens.dart';
 import '../core/push_service.dart';
 import '../providers/detail_provider.dart';
 import '../providers/dispatcher_home_provider.dart';
+import '../providers/offer_provider.dart';
 import '../providers/request_provider.dart';
 import 'dispatcher_dashboard_screen.dart';
+import 'offers_inbox_screen.dart';
 import 'profile_screen.dart';
 import 'request_detail_screen.dart';
 import 'request_list_screen.dart';
@@ -66,6 +68,16 @@ class _DispatcherHomeScreenState extends ConsumerState<DispatcherHomeScreen> {
   bool _isDispatcherMessage(RemoteMessage m) =>
       m.data['type'] == 'dispatcher' && m.data['requestId'] is String;
 
+  /// Tinh nang C: nguoi hien vua dang ky / huy lich hien.
+  bool _isOfferMessage(RemoteMessage m) => m.data['type'] == 'offer';
+
+  void _openOffers() {
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const OffersInboxScreen()),
+    );
+  }
+
   /// Tai lai moi noi dang hien so lieu cua yeu cau nay.
   void _refreshFor(String requestId) {
     ref.invalidate(dispatcherHomeProvider);
@@ -74,6 +86,20 @@ class _DispatcherHomeScreenState extends ConsumerState<DispatcherHomeScreen> {
   }
 
   void _onForegroundMessage(RemoteMessage m) {
+    if (_isOfferMessage(m) && mounted) {
+      ref.invalidate(dispatcherHomeProvider);
+      ref.invalidate(offersInboxProvider);
+      final String title = m.notification?.title ?? 'Có đăng ký hiến máu mới';
+      final String body = m.notification?.body ?? '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(body.isEmpty ? title : '$title\n$body'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(label: 'Xem', onPressed: _openOffers),
+        ),
+      );
+      return;
+    }
     if (!_isDispatcherMessage(m) || !mounted) return;
     final String requestId = m.data['requestId'] as String;
 
@@ -95,6 +121,12 @@ class _DispatcherHomeScreenState extends ConsumerState<DispatcherHomeScreen> {
   }
 
   void _onMessageOpened(RemoteMessage m) {
+    if (_isOfferMessage(m)) {
+      ref.invalidate(dispatcherHomeProvider);
+      ref.invalidate(offersInboxProvider);
+      _openOffers();
+      return;
+    }
     if (!_isDispatcherMessage(m)) return;
     final String requestId = m.data['requestId'] as String;
     _refreshFor(requestId);

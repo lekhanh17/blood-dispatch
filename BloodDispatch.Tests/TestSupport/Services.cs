@@ -32,6 +32,19 @@ internal static class Services
         return svc;
     }
 
+    /// <summary>OfferService (tinh nang C) voi thong bao nen ghi vao [notifier].</summary>
+    public static OfferService Offers(AppDbContext db, RecordingNotifier notifier)
+    {
+        var options = (DbContextOptions<AppDbContext>)db.GetService<IDbContextOptions>();
+        var provider = new ServiceCollection()
+            .AddScoped(_ => new AppDbContext(options))
+            .AddSingleton<INotificationSender>(notifier)
+            .BuildServiceProvider();
+
+        return new OfferService(db, provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<OfferService>.Instance);
+    }
+
     /// <summary>
     /// Ep bo giai goi nhung nguoi nay (neu qua rang buoc cung) - giong tinh
     /// nang PinnedDonorIds khi demo. Dung khi test can chac mot nguoi DUOC

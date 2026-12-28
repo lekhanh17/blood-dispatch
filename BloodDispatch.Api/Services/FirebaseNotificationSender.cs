@@ -231,4 +231,80 @@ public sealed class FirebaseNotificationSender : INotificationSender
             _logger.LogError(e, "Khong gui duoc thong bao cho dieu phoi vien, yeu cau {RequestId}", request.Id);
         }
     }
+
+    // -----------------------------------------------------------------
+    // Tinh nang C: thong bao khong gan voi yeu cau mau (dang ky hien).
+    // TTL 1 ngay: dang ky / lich hen van co y nghia trong ngay.
+    // -----------------------------------------------------------------
+    public async Task NotifyHospitalAsync(
+        Guid hospitalId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default)
+    {
+        try
+        {
+            var tokens = await DispatcherDevices.TokensForHospitalAsync(_db, hospitalId, ct);
+            await SendToTokensAsync(tokens, title, body, data, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _logger.LogError(e, "Khong gui duoc thong bao cho benh vien {HospitalId}", hospitalId);
+        }
+    }
+
+    public async Task NotifyDonorAsync(
+        Guid donorId, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct = default)
+    {
+        try
+        {
+            var tokens = await DonorDevices.TokensAsync(_db, donorId, ct);
+            await SendToTokensAsync(tokens, title, body, data, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _logger.LogError(e, "Khong gui duoc thong bao cho nguoi hien {DonorId}", donorId);
+        }
+    }
+
+    private async Task SendToTokensAsync(
+        List<string> tokens, string title, string body,
+        IReadOnlyDictionary<string, string> data, CancellationToken ct)
+    {
+        if (tokens.Count == 0) return;
+
+#pragma warning disable CS0618
+        var messages = tokens.Select(t => new Message
+        {
+            Token = t,
+            Notification = new Notification { Title = title, Body = body },
+            Data = new Dictionary<string, string>(data),
+            Android = new AndroidConfig { Priority = Priority.High, TimeToLive = TimeSpan.FromDays(1) }
+        }).ToList();
+#pragma warning restore CS0618
+
+        var deadTokens = new List<string>();
+        foreach (var batch in messages.Chunk(500))
+        {
+            var res = await FirebaseMessaging.DefaultInstance.SendEachAsync(batch, ct);
+            for (int i = 0; i < res.Responses.Count; i++)
+            {
+                var r = res.Responses[i];
+                if (r.IsSuccess) continue;
+
+                if (r.Exception?.MessagingErrorCode is MessagingErrorCode.Unregistered
+                                                    or MessagingErrorCode.InvalidArgument
+                                                    or MessagingErrorCode.SenderIdMismatch)
+#pragma warning disable CS0618
+                    deadTokens.Add(batch[i].Token);
+#pragma warning restore CS0618
+                else
+                    _logger.LogWarning(r.Exception, "Gui FCM that bai");
+            }
+        }
+
+        if (deadTokens.Count > 0)
+            await _db.Devices
+                .Where(dv => deadTokens.Contains(dv.FcmToken))
+                .ExecuteDeleteAsync(ct);
+    }
 }

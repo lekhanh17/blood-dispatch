@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using BloodDispatch.Api.Dtos;
 using BloodDispatch.Domain.Entities;
@@ -31,6 +32,9 @@ namespace BloodDispatch.Api.Services;
 
 public sealed class DispatchService
 {
+    // Moi yeu cau mau mot khoa: xem RespondAsync (nhieu nguoi dong y cung luc).
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> AcceptLocks = new();
+
     private readonly AppDbContext _db;
     private readonly DispatchSolver _solver;
     private readonly SolverTuning _tuning;
@@ -225,6 +229,8 @@ public sealed class DispatchService
                 d.DeferredUntil,
                 d.LastDonationDate,
                 d.LastDonationComponent,
+                // Tinh nang B: nhom mau da duoc benh vien xet nghiem xac minh
+                GroupVerified = d.BloodGroupVerifiedAt != null,
                 Meters = d.Location.Distance(hospitalLocation),
                 // Lay nguyen doi tuong Point roi doc X / Y trong bo nho.
                 // Voi kieu geography cua SQL Server: X la KINH do, Y la VI do.
@@ -256,6 +262,15 @@ public sealed class DispatchService
                 .Distinct()
                 .ToListAsync(ct))
             .ToHashSet();
+
+        // Tinh nang C: nguoi da duoc benh vien nhan lich hien (chua toi / dang
+        // trong khung gio) cung la "ban" - goi ho di ca khac thi lich hen hong,
+        // va hien xong ho vao gian cach 84 ngay.
+        busySet.UnionWith(await _db.DonationOffers
+            .Where(o => o.Status == OfferStatus.Accepted && o.WindowEnd > now)
+            .Select(o => o.DonorId)
+            .Distinct()
+            .ToListAsync(ct));
 
         // So nguoi PHU HOP nhom mau bi loai vi dang ban - hien cho dieu phoi
         // vien biet vi sao it ung vien (khong dem nguoi khac nhom: ho von
@@ -291,6 +306,9 @@ public sealed class DispatchService
         var coordinates = donorRows.ToDictionary(
             d => d.Id,
             d => (Lat: d.Point.Y, Lng: d.Point.X));
+
+        // Tinh nang B: de man De xuat goi danh dau nguoi da xac minh nhom mau.
+        var verifiedSet = donorRows.Where(d => d.GroupVerified).Select(d => d.Id).ToHashSet();
 
         var openRows = donorRows
             .Where(d => !calledSet.Contains(d.Id) && !busySet.Contains(d.Id))
@@ -343,7 +361,9 @@ public sealed class DispatchService
                     ScreeningPassProbability =
                         _tuning.ScreeningPassFor(WeeksSince(d.LastDonationDate, today)),
                     // Muc 6.4: gian cach tinh theo loai da hien lan gan nhat.
-                    LastDonationComponent = d.LastDonationComponent
+                    LastDonationComponent = d.LastDonationComponent,
+                    // Tinh nang B: 1,0 khi chua bat Dispatch:GroupVerification.
+                    BloodGroupConfidence = _tuning.GroupConfidenceFor(d.GroupVerified)
                 }
             })
             .ToList();
@@ -406,7 +426,7 @@ public sealed class DispatchService
                 EscalationLevel = Ladder[^1].Level,
                 EscalationText = "Đã mở rộng tối đa",
                 Message = stockNote + (busyCompatible > 0
-                    ? $"Không còn người hiến nào trong bán kính 50 km: {busyCompatible} người phù hợp đang có lời gọi ở ca khác."
+                    ? $"Không còn người hiến nào trong bán kính 50 km: {busyCompatible} người phù hợp đang có lời gọi ở ca khác hoặc đã hẹn hiến máu."
                     : "Không có người hiến nào trong bán kính 50 km."),
                 ExclusionBreakdown = WithBusy(new List<ExclusionDto>(), busyCompatible),
                 InventoryHints = await FindInventoryElsewhereAsync(request, ct)
@@ -424,7 +444,18 @@ public sealed class DispatchService
         if (!result.IsFeasible)
         {
             request.EscalationLevel = usedLevel;
-            await _db.SaveChangesAsync(write);
+            try
+            {
+                await _db.SaveChangesAsync(write);
+            }
+            catch (DbUpdateException e) when (IsWriteConflict(e))
+            {
+                // Co nguoi vua xac nhan Da hien trong luc giai: so don vi thieu
+                // da khac, giai lai mot lan. Van trung thi chi bo qua viec luu bac.
+                _db.ChangeTracker.Clear();
+                if (writeAttempt == 0)
+                    return await DispatchCoreAsync(requestId, writeAttempt: 1, ct);
+            }
 
             _logger.LogInformation(
                 "Yeu cau {RequestId}: khong kha thi sau {TotalMs} ms (nap du lieu {LoadMs} ms, thoi gian di chuyen {TravelMs} ms, giai {SolveMs} ms)",
@@ -610,6 +641,7 @@ public sealed class DispatchService
                 CallId = callByDonor[s.Donor.DonorId],
                 DisplayName = s.Donor.DisplayName,
                 BloodGroupText = FormatGroup(s.Donor.BloodGroup, s.Donor.RhFactor),
+                BloodGroupVerified = verifiedSet.Contains(s.Donor.DonorId),
                 DistanceKm = Math.Round(s.Donor.DistanceMeters / 1000.0, 2),
                 TravelTimeMinutes = s.Donor.TravelTimeMinutes,
                 PredictedProbability = Math.Round(s.Probability, 3),
@@ -779,36 +811,64 @@ public sealed class DispatchService
             return await GetRequestAsync(request.Id, ct);
         }
 
-        // So don vi da "co nguoi lo": da hien that + dang tren duong den
-        int onTheWay = await CountOnTheWayAsync(request.Id, ct);
-        int covered = request.UnitsFulfilled + onTheWay;
-
-        // Du nguoi nhan loi roi thi khong nhan them, tranh nhieu nguoi
-        // cung den ma benh vien chi can mot vai don vi.
-        if (covered >= request.UnitsNeeded)
+        // Dem "da du nguoi chua" roi moi ghi la hai buoc: nhieu nguoi bam Dong y
+        // cung luc se cung dem thay con thieu va cung duoc nhan, keo thua nguoi
+        // den benh vien. Vi vay moi yeu cau chi xu ly mot luot dong y mot luc
+        // (khoa trong mot may chu, giong CheckInService).
+        var gate = AcceptLocks.GetOrAdd(request.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
         {
-            call.ResponseStatus = CallResponseStatus.Expired;
-            await SaveCallStatusAsync(ct);
-            throw new InvalidOperationException(
-                "Đã có đủ người nhận lời cho ca này. Cảm ơn bạn!");
+            // Trong luc cho luot, nguoi khac co the da lam du nguoi / dong yeu cau.
+            await _db.Entry(call).ReloadAsync(ct);
+            await _db.Entry(request).ReloadAsync(ct);
+            if (call.ResponseStatus != CallResponseStatus.Pending || request.Status != RequestStatus.Open)
+                throw new InvalidOperationException("Đã có đủ người nhận lời cho ca này. Cảm ơn bạn!");
+
+            // Nguoi hien vua hien theo duong khac (lich hen / tu den) sau khi loi
+            // goi nay duoc gui: khong nhan nua, tranh den benh vien roi bi tu choi.
+            if (await DonatedSinceAsync(call, ct))
+            {
+                call.ResponseStatus = CallResponseStatus.Expired;
+                await SaveCallStatusAsync(ct);
+                throw new InvalidOperationException("Bạn vừa hiến máu xong nên chưa thể hiến tiếp. Cảm ơn bạn!");
+            }
+
+            // So don vi da "co nguoi lo": da hien that + dang tren duong den
+            int onTheWay = await CountOnTheWayAsync(request.Id, ct);
+            int covered = request.UnitsFulfilled + onTheWay;
+
+            // Du nguoi nhan loi roi thi khong nhan them, tranh nhieu nguoi
+            // cung den ma benh vien chi can mot vai don vi.
+            if (covered >= request.UnitsNeeded)
+            {
+                call.ResponseStatus = CallResponseStatus.Expired;
+                await SaveCallStatusAsync(ct);
+                throw new InvalidOperationException(
+                    "Đã có đủ người nhận lời cho ca này. Cảm ơn bạn!");
+            }
+
+            call.ResponseStatus = CallResponseStatus.Accepted;
+            call.RespondedAt = now;
+
+            bool nowCovered = covered + 1 >= request.UnitsNeeded;
+
+            // Ghi phan hoi va (neu da du nguoi) huy cac loi goi con cho trong
+            // MOT giao dich. ExecuteUpdateAsync chay thang xuong database,
+            // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
+            await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+            {
+                await SaveCallStatusAsync(ct);
+
+                if (nowCovered)
+                    await ExpireOtherPendingAsync(request.Id, call.Id, ct);
+
+                await tx.CommitAsync(ct);
+            }
         }
-
-        call.ResponseStatus = CallResponseStatus.Accepted;
-        call.RespondedAt = now;
-
-        bool nowCovered = covered + 1 >= request.UnitsNeeded;
-
-        // Ghi phan hoi va (neu da du nguoi) huy cac loi goi con cho trong
-        // MOT giao dich. ExecuteUpdateAsync chay thang xuong database,
-        // khong di qua SaveChangesAsync, nen phai boc chung giao dich.
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        finally
         {
-            await SaveCallStatusAsync(ct);
-
-            if (nowCovered)
-                await ExpireOtherPendingAsync(request.Id, call.Id, ct);
-
-            await tx.CommitAsync(ct);
+            gate.Release();
         }
 
         return await GetRequestAsync(request.Id, ct);
@@ -823,6 +883,10 @@ public sealed class DispatchService
     {
         var now = DateTimeOffset.Now;
         var (call, request) = await LoadAcceptedCallAsync(requestId, callId, ct);
+
+        if (await DonatedSinceAsync(call, ct))
+            throw new InvalidOperationException(
+                "Người hiến này đã được ghi nhận hiến máu sau khi nhận lời gọi - không ghi thêm lần nữa.");
 
         call.ResponseStatus = CallResponseStatus.Donated;
         request.UnitsFulfilled++;
@@ -845,6 +909,9 @@ public sealed class DispatchService
         donor.LastDonationComponent = request.Component;
         donor.UpdatedAt = now;
 
+        // Lich hen / dang ky con mo cua nguoi nay khong dung duoc nua (tinh nang C).
+        var bookedElsewhere = await OfferService.CloseAfterDonationAsync(_db, donor, now, ct);
+
         bool justFulfilled = false;
         if (request.Status == RequestStatus.Open && request.UnitsFulfilled >= request.UnitsNeeded)
         {
@@ -862,6 +929,15 @@ public sealed class DispatchService
                 await ExpireOtherPendingAsync(request.Id, call.Id, ct);
 
             await tx.CommitAsync(ct);
+        }
+
+        // Benh vien dang giu cho cho nguoi nay: bao de khong ngoi doi.
+        foreach (var o in bookedElsewhere)
+        {
+            string body = $"Nhóm {BloodTestService.Format(donor.BloodGroup, donor.RhFactor)}, "
+                        + $"hẹn {o.ScheduledAt?.ToLocalTime():HH:mm dd/MM} - người hiến vừa hiến máu theo lời gọi khẩn.";
+            RunInBackground(request.Id, (_, notifier, _) => notifier.NotifyHospitalAsync(
+                o.HospitalId, "Lịch hẹn hiến máu đã đóng", body, OfferService.Data(o.Id), CancellationToken.None));
         }
 
         return await GetRequestAsync(request.Id, ct);
@@ -983,6 +1059,10 @@ public sealed class DispatchService
     /// controller tra 409 kem loi nhan ro rang, thay vi 500 hoac am tham ghi
     /// de len ket qua cua nguoi kia.
     /// </summary>
+    /// <summary>Da co lan hien nao tu luc gui loi goi nay chua (qua bat ky duong nao).</summary>
+    private Task<bool> DonatedSinceAsync(Call call, CancellationToken ct) =>
+        _db.Donations.AnyAsync(d => d.DonorId == call.DonorId && d.DonatedAt >= call.SentAt, ct);
+
     private async Task SaveCallStatusAsync(CancellationToken ct)
     {
         try
@@ -1175,7 +1255,7 @@ public sealed class DispatchService
             breakdown.Add(new ExclusionDto
             {
                 Reason = BusyReason,
-                ReasonText = "Đang có lời gọi ở ca khác (đang đến hoặc chờ trả lời)",
+                ReasonText = "Đang có lời gọi ở ca khác (đang đến hoặc chờ trả lời) hoặc đã hẹn hiến máu",
                 Count = busyCount
             });
         return breakdown;

@@ -67,6 +67,37 @@ class ArrivalCheckInScreen extends StatelessWidget {
                       'còn thiếu ${a.unitsRemaining} đơn vị',
                       style: AppText.captionSm,
                     ),
+                    if (a.donorBloodGroupText.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      // Tinh nang B: nhan vien biet nhom mau nay da co xet
+                      // nghiem hay chi la tu khai.
+                      Row(
+                        children: [
+                          Icon(
+                            a.donorBloodGroupVerified
+                                ? Icons.verified_outlined
+                                : Icons.info_outline,
+                            size: 14,
+                            color: a.donorBloodGroupVerified
+                                ? AppColors.successDeep
+                                : AppColors.mute,
+                          ),
+                          const SizedBox(width: AppSpacing.xxs),
+                          Expanded(
+                            child: Text(
+                              a.donorBloodGroupVerified
+                                  ? 'Nhóm máu đã xác minh bằng xét nghiệm'
+                                  : 'Nhóm máu tự khai, chưa xét nghiệm xác minh',
+                              style: AppText.captionSm.copyWith(
+                                color: a.donorBloodGroupVerified
+                                    ? AppColors.successDeep
+                                    : AppColors.mute,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -52,7 +52,16 @@ public sealed class DispatcherHomeController : ControllerBase
         (BloodGroup.O,  RhFactor.Positive), (BloodGroup.O,  RhFactor.Negative)
     };
 
-    public DispatcherHomeController(AppDbContext db) => _db = db;
+    private readonly CheckInService? _checkIn;
+
+    public DispatcherHomeController(AppDbContext db, CheckInService? checkIn = null)
+    {
+        _db = db;
+        _checkIn = checkIn;
+    }
+
+    private CheckInService CheckIn =>
+        _checkIn ?? throw new InvalidOperationException("Chua dang ky CheckInService.");
 
     // -----------------------------------------------------------------
     [HttpGet("home")]
@@ -212,8 +221,20 @@ public sealed class DispatcherHomeController : ControllerBase
                 .ToList();
         }
 
+        // Tinh nang C: dang ky hien dang cho xac nhan / da hen chua xong.
+        var nowOffers = DateTimeOffset.Now;
+        var offerRows = await _db.DonationOffers
+            .Where(o => (hid == null || o.HospitalId == hid)
+                     && (o.Status == OfferStatus.Pending || o.Status == OfferStatus.Accepted))
+            .Select(o => new { o.Status, o.WindowEnd })
+            .ToListAsync(ct);
+
         return Ok(new DispatcherHomeDto
         {
+            PendingOffers = offerRows.Count(o =>
+                OfferRules.Effective(o.Status, o.WindowEnd, nowOffers) == OfferStatus.Pending),
+            UpcomingOffers = offerRows.Count(o =>
+                o.Status == OfferStatus.Accepted && OfferRules.IsActive(o.Status, o.WindowEnd, nowOffers)),
             HospitalId = hid,
             HospitalName = hospitalName,
             Stats = stats,
@@ -239,79 +260,73 @@ public sealed class DispatcherHomeController : ControllerBase
         if (scope.Error is not null) return scope.Error;
         Guid? hid = scope.HospitalId;
 
-        var query = _db.Calls.Where(c =>
-            c.DonorId == donorId
-            && c.ResponseStatus == CallResponseStatus.Accepted
-            && c.CallRound.BloodRequest.Status == RequestStatus.Open);
-
-        if (hid is { } h) query = query.Where(c => c.CallRound.BloodRequest.HospitalId == h);
-
-        var hit = await query
-            .OrderByDescending(c => c.SentAt)
-            .Select(c => new
-            {
-                CallId = c.Id,
-                RequestId = c.CallRound.BloodRequestId,
-                c.CallRound.BloodRequest.BloodGroup,
-                c.CallRound.BloodRequest.RhFactor,
-                c.CallRound.BloodRequest.UnitsNeeded,
-                c.CallRound.BloodRequest.UnitsFulfilled,
-                c.EtaAt,
-                c.RespondedAt,
-                c.TravelTimeMinutes,
-                Pre = c.PreScreening == null
-                    ? null
-                    : new { c.PreScreening.AnswersJson, c.PreScreening.Flagged, c.PreScreening.SubmittedAt }
-            })
-            .FirstOrDefaultAsync(ct);
-
-        if (hit is null)
+        // Tinh nang D: dung chung voi man quet QR ky so (CheckInService).
+        var arrival = await CheckInService.FindArrivalAsync(_db, donorId, hid, ct);
+        if (arrival is null)
             return NotFound(new
             {
                 message = "Người hiến này không có lời gọi đang đến nào tại bệnh viện của bạn."
             });
-
-        // Lay tu Donors truoc, ten tu Users sau (left join): thieu tai khoan
-        // thi van co nhom mau va ngay hien gan nhat cho nhan vien kham.
-        var donor = await _db.Donors
-            .Where(d => d.Id == donorId)
-            .Select(d => new
-            {
-                FullName = _db.Users.Where(u => u.Id == d.UserId).Select(u => u.FullName).FirstOrDefault(),
-                d.BloodGroup,
-                d.RhFactor,
-                d.LastDonationDate
-            })
-            .FirstOrDefaultAsync(ct);
-
-        int donationCount = await _db.Donations.CountAsync(x => x.DonorId == donorId, ct);
-
-        return Ok(new ArrivalLookupDto
-        {
-            RequestId = hit.RequestId,
-            CallId = hit.CallId,
-            DonorName = donor?.FullName ?? "ND-" + donorId.ToString()[..8].ToUpperInvariant(),
-            DonorBloodGroupText = donor is null ? string.Empty : FormatGroup(donor.BloodGroup, donor.RhFactor),
-            RequestBloodGroupText = FormatGroup(hit.BloodGroup, hit.RhFactor),
-            UnitsRemaining = Math.Max(0, hit.UnitsNeeded - hit.UnitsFulfilled),
-            ExpectedArrivalAt = ArrivalPrepService.ExpectedArrival(hit.EtaAt, hit.RespondedAt, hit.TravelTimeMinutes),
-            EtaReportedByDonor = hit.EtaAt is not null,
-            DonationCount = donationCount,
-            LastDonationDate = donor?.LastDonationDate,
-            PreScreening = hit.Pre is null
-                ? null
-                : ArrivalPrepService.ToStaffView(hit.Pre.AnswersJson, hit.Pre.Flagged, hit.Pre.SubmittedAt)
-        });
+        return Ok(arrival);
     }
 
-    // =================================================================
-    // Ho tro
-    // =================================================================
+    // -----------------------------------------------------------------
+    // Tinh nang D - quet ma QR ky so.
+    // -----------------------------------------------------------------
+
+    /// <summary>Benh vien cu the de tiep nhan (quan tri vien phai chon ?hospitalId=).</summary>
+    private (Guid HospitalId, ActionResult? Error) ResolveHospital(Guid? requested)
+    {
+        var scope = ResolveScope(requested);
+        if (scope.Error is not null) return (Guid.Empty, scope.Error);
+        if (scope.HospitalId is { } h) return (h, null);
+        return (Guid.Empty, BadRequest(new { message = "Chọn bệnh viện tiếp nhận (hospitalId)." }));
+    }
+
+    private static async Task<ActionResult<T>> Run<T>(Func<Task<T>> work, ControllerBase c)
+    {
+        try
+        {
+            return c.Ok(await work());
+        }
+        catch (ArgumentException e)
+        {
+            return c.BadRequest(new { message = e.Message });
+        }
+        catch (KeyNotFoundException e)
+        {
+            return c.NotFound(new { message = e.Message });
+        }
+        catch (InvalidOperationException e)
+        {
+            return c.Conflict(new { message = e.Message });
+        }
+    }
 
     /// <summary>
-    /// Dispatcher: benh vien minh (bat buoc). Admin: hospitalId neu co,
-    /// khong co thi null = tat ca benh vien.
+    /// Quet QR nguoi hien: dang toi theo loi goi / co lich hen / tu den,
+    /// kem ho so toi thieu va dieu kien hien hom nay.
     /// </summary>
+    [HttpPost("scan")]
+    public async Task<ActionResult<ScanResultDto>> Scan(
+        [FromBody] ScanDto dto, [FromQuery] Guid? hospitalId, CancellationToken ct)
+    {
+        // Quan tri vien (hid null): dich vu tu tim benh vien nguoi hien dang toi.
+        var (hid, error) = ResolveScope(hospitalId);
+        if (error is not null) return error;
+        return await Run(() => CheckIn.ScanAsync(dto.Qr, hid, ct), this);
+    }
+
+    /// <summary>Ghi nhan lan hien cua nguoi tu den (gui lai ma QR vua quet).</summary>
+    [HttpPost("walk-ins")]
+    public async Task<ActionResult<WalkInResultDto>> WalkIn(
+        [FromBody] WalkInDto dto, [FromQuery] Guid? hospitalId, CancellationToken ct)
+    {
+        var (hid, error) = ResolveHospital(hospitalId);
+        if (error is not null) return error;
+        return await Run(() => CheckIn.RecordWalkInAsync(dto.Qr, hid, dto.BloodRequestId, ct), this);
+    }
+
     private (Guid? HospitalId, ActionResult? Error) ResolveScope(Guid? requested)
     {
         if (User.IsInRole("Admin")) return (requested, null);

@@ -33,7 +33,7 @@ public sealed class DevicesController : ControllerBase
         if (!TryGetUserId(out var userId)) return Unauthorized();
 
         var token = (dto.FcmToken ?? string.Empty).Trim();
-        if (token.Length is 0 or > 500)
+        if (token.Length is 0 or > 500 || dto.Platform is { Length: > 20 })
             return BadRequest(new { message = "FCM token không hợp lệ." });
 
         var device = await _db.Devices.FirstOrDefaultAsync(d => d.FcmToken == token, ct);

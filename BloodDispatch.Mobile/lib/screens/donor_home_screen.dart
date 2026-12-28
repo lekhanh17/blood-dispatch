@@ -9,6 +9,7 @@ import '../core/push_service.dart';
 import '../core/widgets.dart';
 import '../models/donor.dart';
 import '../providers/donor_provider.dart';
+import '../providers/offer_provider.dart';
 import 'donor_calls_tab.dart';
 import 'donor_dashboard_tab.dart';
 import 'donor_history_tab.dart';
@@ -68,7 +69,21 @@ class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
 
   bool _isCall(RemoteMessage m) => m.data['type'] == 'call';
 
+  /// Tinh nang C: benh vien vua nhan / tu choi / huy lich hien.
+  bool _isOffer(RemoteMessage m) => m.data['type'] == 'offer';
+
   void _onForegroundMessage(RemoteMessage m) {
+    if (_isOffer(m) && mounted) {
+      ref.invalidate(myOffersProvider);
+      ref.invalidate(offerEligibilityProvider);
+      final String title = m.notification?.title ?? 'Cập nhật lịch hiến máu';
+      final String body = m.notification?.body ?? '';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(body.isEmpty ? title : '$title\n$body'),
+        duration: const Duration(seconds: 8),
+      ));
+      return;
+    }
     if (!_isCall(m) || !mounted) return;
 
     ref.invalidate(pendingCallsProvider);
@@ -85,6 +100,11 @@ class _DonorHomeScreenState extends ConsumerState<DonorHomeScreen> {
 
   void _onMessageOpened(RemoteMessage m) {
     if (_isCall(m)) _goToCalls();
+    if (_isOffer(m)) {
+      // The "Dang ky hien cua ban" nam o trang chu
+      ref.invalidate(myOffersProvider);
+      ref.invalidate(offerEligibilityProvider);
+    }
   }
 
   /// Dong cac man dang mo de len (vd. Tai khoan) roi chuyen ve the Loi goi.

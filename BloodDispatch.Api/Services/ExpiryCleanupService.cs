@@ -96,14 +96,17 @@ public sealed class ExpiryCleanupService : BackgroundService
             // Chay SAU SweepAsync: loi goi vua bi dong o tren cung duoc tinh.
             int purged = await CallHousekeeping.PurgePreScreeningsAsync(db, now, ct);
 
+            // Tinh nang C: dang ky hien qua khung gio ma chua xu ly.
+            int offers = await OfferService.ExpireStaleAsync(db, now, ct);
+
             if (expiredCalls > 0 || failedRequests > 0
-                || housekeeping.ExpiredPending > 0 || housekeeping.ClosedAccepted > 0 || purged > 0)
+                || housekeeping.ExpiredPending > 0 || housekeeping.ClosedAccepted > 0 || purged > 0 || offers > 0)
                 _logger.LogInformation(
                     "Da don: {Calls} loi goi het han, {Requests} yeu cau qua han chot, "
                   + "{Stale} loi goi cho cua yeu cau da dong, {Closed} nguoi dang den o yeu cau da dong, "
-                  + "{Purged} phieu khai truoc het han",
+                  + "{Purged} phieu khai truoc het han, {Offers} dang ky hien qua han",
                     expiredCalls, failedRequests,
-                    housekeeping.ExpiredPending, housekeeping.ClosedAccepted, purged);
+                    housekeeping.ExpiredPending, housekeeping.ClosedAccepted, purged, offers);
         }
         catch (OperationCanceledException)
         {

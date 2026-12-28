@@ -32,6 +32,19 @@ class DonorProfile {
   final double? latitude;
   final double? longitude;
 
+  /// Da dong y cho benh vien goi / SMS / Zalo truc tiep.
+  final bool allowDirectContact;
+
+  // ---- Tinh nang B ----
+
+  /// Nhom mau da duoc benh vien xet nghiem xac minh; false = tu khai.
+  final bool bloodGroupVerified;
+  final DateTime? bloodGroupVerifiedAt;
+  final String? bloodGroupVerifiedHospitalName;
+
+  /// Nhom mau da khai truoc khi xet nghiem cho ket qua khac (null = khop).
+  final String? declaredBloodGroupText;
+
   const DonorProfile({
     required this.donorId,
     required this.fullName,
@@ -48,6 +61,11 @@ class DonorProfile {
     required this.callsReceivedLast30Days,
     this.latitude,
     this.longitude,
+    this.allowDirectContact = false,
+    this.bloodGroupVerified = false,
+    this.bloodGroupVerifiedAt,
+    this.bloodGroupVerifiedHospitalName,
+    this.declaredBloodGroupText,
   });
 
   factory DonorProfile.fromJson(Map<String, dynamic> j) => DonorProfile(
@@ -66,6 +84,12 @@ class DonorProfile {
         callsReceivedLast30Days: (j['callsReceivedLast30Days'] ?? 0) as int,
         latitude: (j['latitude'] as num?)?.toDouble(),
         longitude: (j['longitude'] as num?)?.toDouble(),
+        allowDirectContact: (j['allowDirectContact'] ?? false) as bool,
+        bloodGroupVerified: (j['bloodGroupVerified'] ?? false) as bool,
+        bloodGroupVerifiedAt: _date(j['bloodGroupVerifiedAt']),
+        bloodGroupVerifiedHospitalName:
+            j['bloodGroupVerifiedHospitalName'] as String?,
+        declaredBloodGroupText: j['declaredBloodGroupText'] as String?,
       );
 }
 
